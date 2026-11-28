@@ -1,0 +1,7 @@
+render:
+  scale: 100 # 渲染精度
+query:
+  others: true # 允许查询他人信息
+update:
+  autoCheck: true # 自动检查更新
+  cron: 0 0/10 * * * ? # 更新检查时间
