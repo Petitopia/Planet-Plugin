@@ -6,10 +6,10 @@ import { validateStarCode } from '../lib/safety.js';
 import settings from '../lib/settings.js';
 import { readJson, writeJson } from '../lib/storage.js';
 registerHelpModule({
-    id: 'bind',
-    title: '账号绑定',
+    id: 'account',
+    title: '个人账号',
     icon: '🪪',
-    priority: 2,
+    priority: 10,
     items: [
         {
             title: '绑定游戏 UID',

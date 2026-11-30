@@ -1,7 +1,7 @@
 # Planet-Plugin
 
 <p align="center">
-  <a href="https://github.com/Petitopia/Planet-Plugin"><img src="./resources/common/images/banner.png" width="320" alt="Planet-Plugin"></a>
+  <a href="https://github.com/Petitopia/Planet-Plugin"><img src="./resources/common/images/slogan.png" width="320" alt="Planet-Plugin"></a>
 </p>
 <h1 align="center">Planet-Plugin</h1>
 <h4 align="center">🌱 Yunzai 《星布谷地》Bot 插件 ｜ 交流群 1138042372 🌱</h4>

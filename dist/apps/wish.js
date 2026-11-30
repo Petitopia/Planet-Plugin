@@ -7,20 +7,15 @@ import { PlanetPlugin } from '../lib/plugin.js';
 import settings from '../lib/settings.js';
 import { readJson, writeJson } from '../lib/storage.js';
 registerHelpModule({
-    id: 'wish',
-    title: '星念寄念柜',
-    icon: '☁️',
-    priority: 85,
+    id: 'community',
+    title: '星谷社区',
+    icon: '🌌',
+    priority: 40,
     items: [
         {
-            title: '投递星念',
-            desc: '写下一段星念投入星海（全量安全审核+每日限频+禁止联系方式）',
-            commands: ['寄念 <内容>'],
-        },
-        {
-            title: '拾取/回应星念',
-            desc: '随机拾取一条他人星念，或对指定编号星念写下回信',
-            commands: ['星念', '星念 回应 <编号> <内容>'],
+            title: '星念寄念柜',
+            desc: '投递星念到星海，或随机拾取/回应他人星念',
+            commands: ['寄念 <内容>', '星念', '星念 回应 <编号> <内容>'],
         },
     ],
 });

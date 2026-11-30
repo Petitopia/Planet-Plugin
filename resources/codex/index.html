@@ -6,49 +6,35 @@
 
 {{block 'main'}}
 <% include(sys.header, {
-  en: 'CODEX',
-  cn: title || '星布谷地物品图鉴',
-  subtitle: subtitle || '物品获取方式、用途与出售优先级建议',
+  sys: sys,
+  en: 'PLANET CODEX',
+  cn: title || '星谷图鉴',
+  subtitle: subtitle || '物品 · 生物 · 服装 · 菜谱 · 友邻 · 星屿 · 花朵杂交统一检索',
   sourceLabel: sourceLabel,
   isMock: isMock
 }) %>
 
-{{each items item i}}
+{{each entries entry i}}
 <div class="codex-card">
   <div class="codex-head">
     <div class="name-group">
-      <span class="item-name">{{item.name}}</span>
-      {{if item.aliases && item.aliases.length}}
-      <span class="aliases">别名：{{item.aliases.join(' / ')}}</span>
+      <span class="badge">{{entry.kindLabel}}</span>
+      <span class="item-name">{{entry.name}}</span>
+      {{if entry.aliases && entry.aliases.length}}
+      <span class="aliases">别名：{{entry.aliases.join(' / ')}}</span>
       {{/if}}
     </div>
     <div class="tags">
-      <span class="badge blue">{{item.category}}</span>
-      <span class="badge gold">{{item.quality}}</span>
-      {{if item.sizeRange}}
-      <span class="badge mint">尺寸 {{item.sizeRange}}</span>
-      {{/if}}
+      {{each entry.badges b j}}
+      <span class="badge {{b.type || ''}}">{{b.text}}</span>
+      {{/each}}
     </div>
   </div>
 
   <div class="obtain-grid">
-    <div><span class="k">时段：</span>{{item.obtain.time}}</div>
-    <div><span class="k">天气：</span>{{item.obtain.weather}}</div>
-    <div><span class="k">地点：</span>{{item.obtain.place}}</div>
-    <div><span class="k">季节：</span>{{item.obtain.season}}</div>
-  </div>
-
-  <div class="usage-row">
-    <span class="k">用途：</span>{{item.usage.join('；')}}
-  </div>
-
-  <div class="sell-row">
-    <span class="k">出售建议：</span>{{item.sellPriority}}
-  </div>
-
-  <div class="codex-foot">
-    <span>来源：{{item.source}}</span>
-    <span>状态：{{item.verified === 'official' ? '官方公开' : item.verified === 'beta' ? '三测数据（公测可能调整）' : '待公测核对'}}</span>
+    {{each entry.rows row k}}
+    <div class="{{row.full ? 'full' : ''}}"><span class="k">{{row.label}}：</span>{{row.value}}</div>
+    {{/each}}
   </div>
 </div>
 {{/each}}

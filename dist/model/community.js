@@ -56,6 +56,7 @@ export async function publishTeamPost(params) {
         content: text,
         authorQq: params.actorQq,
         authorName: params.actorName,
+        planetCode: params.planetCode,
         status: mod.reviewRequired ? 'pending_review' : 'open',
         createdAt: new Date().toISOString(),
     };

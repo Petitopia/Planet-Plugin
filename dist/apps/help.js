@@ -1,22 +1,9 @@
 import _ from 'lodash';
 import { rulePrefix } from '../lib/common.js';
-import { getHelpModuleByName, getHelpModules, registerHelpModule } from '../lib/helpRegistry.js';
+import { getHelpModuleByName, getHelpModules } from '../lib/helpRegistry.js';
 import { PlanetPlugin } from '../lib/plugin.js';
 import settings from '../lib/settings.js';
 import version from '../lib/version.js';
-registerHelpModule({
-    id: 'help',
-    title: '帮助与基础',
-    icon: '🌟',
-    priority: 1,
-    items: [
-        {
-            title: '插件帮助',
-            desc: '查看全部指令总览，或加模块名查看分组详情（例：p帮助 菜谱）',
-            commands: ['帮助', 'help', '帮助 <模块名>'],
-        },
-    ],
-});
 export class Help extends PlanetPlugin {
     constructor() {
         super({
@@ -51,7 +38,7 @@ export class Help extends PlanetPlugin {
         }
         const fallbackLines = [
             `【${focusTitle} v${version.version}】`,
-            '前缀支持：p / pp / planet / #星布谷地 / #杏鲍菇',
+            '前缀支持：p / pp / planet / #星布谷地 / #杏鲍菇（发送 p帮助 <模块名> 查看分组）',
             '',
             ...helpData.map(m => `▸ ${m.title}\n` +
                 m.items.map(it => `  - ${it.title}：${it.commands.map(c => `p${c}`).join(' / ')}`).join('\n')),

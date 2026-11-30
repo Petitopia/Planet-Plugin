@@ -6,20 +6,15 @@ import settings from '../lib/settings.js';
 import { getAllIslands, planIslandRoute } from '../model/catalog.js';
 import { fuzzySearch } from '../utils/fuzzy.js';
 registerHelpModule({
-    id: 'island',
-    title: '星屿与特产反查',
-    icon: '🪐',
-    priority: 55,
+    id: 'codex',
+    title: '星谷图鉴',
+    icon: '📘',
+    priority: 20,
     items: [
         {
-            title: '星屿特产查询',
-            desc: '查看全星海星屿列表或单屿特产、解锁条件与耗电排序参考',
-            commands: ['星屿', '星屿 <名字>'],
-        },
-        {
-            title: '特产反查星屿',
-            desc: '输入一种或多种特产/材料名，反查产出对应特产的星屿及耗电参考',
-            commands: ['星屿 特产 <材料1> [材料2]', '星屿 反查 <材料>'],
+            title: '星屿与特产反查',
+            desc: '查星屿特产、解锁条件与耗电参考，或按材料反查产出星屿',
+            commands: ['星屿 [名字]', '星屿 特产 <材料>'],
         },
     ],
 });
@@ -69,7 +64,7 @@ export class Island extends PlanetPlugin {
             enTitle: 'SPECIALTY LOOKUP',
             title: '特产反查星屿',
             subtitle: `目标特产：${mats.join(' / ')}`,
-            sourceLabel: meta.sourceName,
+            sourceLabel: meta.isMock ? 'Mock 演示数据' : '',
             sections: [
                 {
                     title: '特产对应星屿',
@@ -122,13 +117,13 @@ export class Island extends PlanetPlugin {
         }
         const fallback = [
             '【星布谷地星屿特产一览】',
-            ...list.map(i => `▸ ${i.name} [${i.galaxy}星海 | 耗电:${i.batteryCost} | 推荐度:${i.priority}]\n  特产：${i.specialties.join('、')}\n  解锁：${i.unlock}\n  来源：${i.source}`),
+            ...list.map(i => `▸ ${i.name} [${i.galaxy}星海 | 耗电:${i.batteryCost} | 推荐度:${i.priority}]\n  特产：${i.specialties.join('、')}\n  解锁：${i.unlock}`),
         ].join('\n');
         return this.replyRender('card/index.html', {
             enTitle: 'STARSEA ISLANDS',
             title: query ? `星屿详情 · ${list[0].name}` : '星海旅行星屿特产总览',
             subtitle: '发送「p星屿 特产 竹笋 龙血木」按特产反查对应星屿',
-            sourceLabel: res.meta.sourceName,
+            sourceLabel: res.meta.isMock ? 'Mock 演示数据' : '',
             sections: list.map(i => ({
                 title: `${i.name}（${i.galaxy}星海）`,
                 badge: i.priority,
@@ -137,7 +132,6 @@ export class Island extends PlanetPlugin {
                     { label: '特产资源', value: i.specialties.join('、') },
                     { label: '耗电参考', value: i.batteryCost },
                     { label: '解锁条件', value: i.unlock },
-                    { label: '数据来源', value: i.source },
                 ],
             })),
         }, fallback);

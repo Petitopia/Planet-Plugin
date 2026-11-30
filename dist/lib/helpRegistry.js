@@ -1,6 +1,17 @@
 const modules = new Map();
 export function registerHelpModule(mod) {
-    modules.set(mod.id, mod);
+    const existing = modules.get(mod.id);
+    if (!existing) {
+        modules.set(mod.id, { ...mod, items: [...mod.items] });
+        return;
+    }
+    const seen = new Set(existing.items.map(it => it.title));
+    for (const item of mod.items) {
+        if (!seen.has(item.title)) {
+            existing.items.push(item);
+            seen.add(item.title);
+        }
+    }
 }
 export function getHelpModules(includeAdmin = false) {
     return [...modules.values()]

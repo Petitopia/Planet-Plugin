@@ -6,6 +6,7 @@
 
 {{block 'main'}}
 <% include(sys.header, {
+  sys: sys,
   en: 'COOKBOOK',
   cn: title || '星布谷地菜谱图鉴',
   subtitle: subtitle || '菜谱食材、品质槽位、厨具与增益详情',
@@ -54,7 +55,7 @@
 
     <div class="recipe-meta">
       <span>解锁：{{r.unlock}}</span>
-      <span>来源：{{r.source}}{{r.verified === 'unverified' ? '（待公测核对）' : '（测试期数据）'}}</span>
+      <span>{{r.verified === 'unverified' ? '待公测核对' : '测试期数据'}}</span>
     </div>
   </div>
 </div>

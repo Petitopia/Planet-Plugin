@@ -6,6 +6,7 @@
 
 {{block 'main'}}
 <% include(sys.header, {
+  sys: sys,
   en: 'NEIGHBORS',
   cn: title || '星布谷地友邻手册',
   subtitle: subtitle || '友邻职业定位、喜好礼物、专属委托与生日提醒',
@@ -37,7 +38,6 @@
   </div>
 
   <div class="n-foot">
-    <span>来源：{{n.source}}</span>
     <span>{{n.verified === 'official' ? '官方公开设定' : '三测/公开整理'}}</span>
   </div>
 </div>

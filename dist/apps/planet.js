@@ -6,20 +6,15 @@ import { PlanetPlugin } from '../lib/plugin.js';
 import settings from '../lib/settings.js';
 import { sourceManager } from '../lib/sources/manager.js';
 registerHelpModule({
-    id: 'planet',
-    title: '星球分享',
-    icon: '🏝️',
-    priority: 90,
+    id: 'community',
+    title: '星谷社区',
+    icon: '🌌',
+    priority: 40,
     items: [
         {
-            title: '查询谷地工坊星球分享',
-            desc: '查看星光小站收录的星球图纸编号，自动拼接谷地工坊直达链接',
-            commands: ['星球', '星球 <编号/关键词>'],
-        },
-        {
-            title: '分享我的星球编号',
-            desc: '提交谷地工坊图纸编号、说明并附带星球预览图（未核验接口时标注「玩家自述，未核验」）',
-            commands: ['星球 分享 <编号> [说明]（附图片）'],
+            title: '星球工坊分享',
+            desc: '查询谷地工坊星球图纸编号，或附预览图分享自己的星球',
+            commands: ['星球 [关键词]', '星球 分享 <编号> [说明]'],
             needBind: true,
         },
     ],
@@ -33,7 +28,7 @@ export class Planet extends PlanetPlugin {
             priority: _.get(settings.getConfig('priority'), 'planet', 70),
             rule: [
                 {
-                    reg: `${rulePrefix}\\s*星球\\s+分享\\s+([A-Za-z0-9_-]+)(?:\\s+(.+))?$`,
+                    reg: `${rulePrefix}\\s*星球\\s+分享(?:\\s+(.*))?$`,
                     fnc: 'sharePlanet',
                 },
                 {
@@ -53,11 +48,24 @@ export class Planet extends PlanetPlugin {
             return true;
         }
         const raw = this.parseMsgPrefix();
-        const match = /^星球\s+分享\s+([A-Za-z0-9_-]+)(?:\s+(.+))?$/.exec(raw);
-        const code = (match?.[1] || '').trim();
-        const desc = (match?.[2] || '玩家分享的谷地工坊图纸').trim();
-        if (!/^[A-Za-z0-9_-]{4,20}$/.test(code)) {
-            await this.reply('星球编号格式不正确，请输入 4~20 位字母或数字编号（例：p星球 分享 76723 迷宫花园）。');
+        const match = /^星球\s+分享(?:\s+(.*))?$/.exec(raw);
+        const rest = (match?.[1] || '').trim();
+        const tokens = rest ? rest.split(/\s+/) : [];
+        const firstLooksLikeCode = tokens[0] && /^[A-Za-z0-9_-]{4,20}$/.test(tokens[0]);
+        let code = '';
+        let desc = '玩家分享的谷地工坊图纸';
+        if (firstLooksLikeCode) {
+            code = tokens[0];
+            if (tokens.length > 1)
+                desc = tokens.slice(1).join(' ').trim();
+        }
+        else if (bind.starCode) {
+            code = bind.starCode;
+            if (rest)
+                desc = rest;
+        }
+        else {
+            await this.reply('请提供 4~20 位星球编号（例：p星球 分享 76723 迷宫花园），或先使用「p绑定星空码 <码>」绑定后免输入分享。');
             return true;
         }
         const mod = moderateText(desc);

@@ -21,12 +21,27 @@ body {
 }
 
 .container {
+  position: relative;
+  overflow: hidden;
   min-height: 360px;
-  background:
-    linear-gradient(180deg, rgba(16, 30, 56, 0.72) 0%, rgba(20, 44, 74, 0.84) 55%, rgba(15, 29, 52, 0.92) 100%),
-    url('../images/bg.jpg') no-repeat center top;
-  background-size: cover;
+  background: linear-gradient(180deg, #101e38 0%, #142c4a 55%, #0f1d34 100%);
   padding: 20px 24px 16px;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: url('../images/banner.png') no-repeat center center;
+    background-size: cover;
+    opacity: 0.25;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  > * {
+    position: relative;
+    z-index: 1;
+  }
 }
 
 .footer-meta {

@@ -36,7 +36,10 @@
   background: rgba(11, 23, 44, 0.45);
   padding: 8px 12px;
   border-radius: 10px;
-  margin-bottom: 8px;
+  margin-bottom: 4px;
+}
+.codex-card .obtain-grid .full {
+  grid-column: 1/-1;
 }
 .codex-card .usage-row,
 .codex-card .sell-row {
