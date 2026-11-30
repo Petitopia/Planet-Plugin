@@ -20,8 +20,8 @@ registerHelpModule({
     },
     {
       title: '提交巨物记录',
-      desc: '提交鱼类/海洋生物尺寸（cm），同人同物种保留最大值',
-      commands: ['排行 提交 <物种名> <尺寸>'],
+      desc: '提交鱼类/海洋生物尺寸（cm）与捕获次数（需附带游戏截图），同人同物种保留最大值',
+      commands: ['排行 提交 <物种名> <尺寸> <捕获次数>（附图片）'],
       needBind: true,
     },
   ],
@@ -36,7 +36,7 @@ export class Ranking extends PlanetPlugin {
       priority: _.get(settings.getConfig('priority'), 'ranking', 70),
       rule: [
         {
-          reg: `${rulePrefix}\\s*排行\\s+提交\\s+(\\S+)\\s+(\\d+(?:\\.\\d+)?)$`,
+          reg: `${rulePrefix}\\s*排行\\s+提交\\s+(\\S+)\\s+(\\d+(?:\\.\\d+)?)(?:\\s+(\\d+))?$`,
           fnc: 'submitRecord',
         },
         {
@@ -51,15 +51,35 @@ export class Ranking extends PlanetPlugin {
     const bind = await this.requireBind()
     if (!bind) return true
 
+    const images = this.extractImages()
+    if (!images.length) {
+      await this.reply(
+        '提交巨物记录需附带游戏内截图图片！请发送图片并附带指令：p排行 提交 <物种名> <尺寸> <捕获次数>'
+      )
+      return true
+    }
+
     const raw = this.parseMsgPrefix()
-    const match = /^排行\s+提交\s+(\S+)\s+(\d+(?:\.\d+)?)$/.exec(raw)
+    const match = /^排行\s+提交\s+(\S+)\s+(\d+(?:\.\d+)?)(?:\s+(\d+))?$/.exec(raw)
     const species = match?.[1] || ''
     const sizeCm = Number(match?.[2] || 0)
+    if (!match?.[3]) {
+      await this.reply('请填写捕获次数（例：p排行 提交 草鱼 65.5 3，并附带截图）')
+      return true
+    }
+    const catchCount = Number(match[3])
+    if (!Number.isInteger(catchCount) || catchCount < 1) {
+      await this.reply('捕获次数需为大于等于 1 的整数（例：p排行 提交 草鱼 65.5 3）')
+      return true
+    }
+
     const actorName = this.e.sender?.card || this.e.sender?.nickname || bind.nickname || `UID:${bind.uid}`
 
     const res = await submitGiantRanking({
       rawSpecies: species,
       sizeCm,
+      catchCount,
+      imageUrl: images[0],
       actorQq: String(this.e.user_id),
       actorName,
       groupId: this.e.group_id ? String(this.e.group_id) : undefined,
@@ -85,7 +105,7 @@ export class Ranking extends PlanetPlugin {
     if (!entries.length) {
       await this.reply(
         species
-          ? `暂无「${species}」的上榜记录。发送「p排行 提交 ${species} <尺寸>」抢占榜首！`
+          ? `暂无「${species}」的上榜记录。发送「p排行 提交 ${species} <尺寸> <捕获次数>」并附带截图抢占榜首！`
           : '当前暂无巨物排行记录。'
       )
       return true
@@ -94,8 +114,11 @@ export class Ranking extends PlanetPlugin {
     const title = species ? `${species} · 巨物排行榜` : '星布谷地巨物总榜'
     const fallback = [
       `【${title}】（来源：${res.meta.sourceName}${res.meta.isMock ? ' · Mock' : ''}）`,
-      ...entries.map((e, i) => `#${i + 1} ${e.species} [${e.category}] — ${e.sizeCm} cm（${e.playerName}）`),
-      '\n提交记录：p排行 提交 <物种名> <尺寸>',
+      ...entries.map(
+        (e, i) =>
+          `#${i + 1} ${e.species} [${e.category}] — ${e.sizeCm} cm（捕获 ${e.catchCount ?? 1} 次 · ${e.playerName}）`
+      ),
+      '\n提交记录：p排行 提交 <物种名> <尺寸> <捕获次数>（需附图片）',
     ].join('\n')
 
     return this.replyRender(

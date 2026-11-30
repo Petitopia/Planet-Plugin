@@ -107,3 +107,19 @@ export function validateShareCode(code: string): { ok: boolean; normalized: stri
   }
   return { ok: true, normalized }
 }
+
+/**
+ * 校验星空码格式（仅大写字母和数字，用于直接拜访星球）
+ * 注：公测前暂未确定具体位数，先放宽至 4~24 位大写字母和数字
+ */
+export function validateStarCode(code: string): { ok: boolean; normalized: string; reason?: string } {
+  const normalized = (code || '').trim().toUpperCase()
+  if (!/^[A-Z0-9]{4,24}$/.test(normalized)) {
+    return {
+      ok: false,
+      normalized,
+      reason: '星空码格式无效：仅支持大写字母和数字（例：AB12CD34）',
+    }
+  }
+  return { ok: true, normalized }
+}

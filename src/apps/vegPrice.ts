@@ -7,19 +7,19 @@ import { queryVegPrices } from '../model/community.js'
 
 registerHelpModule({
   id: 'vegPrice',
-  title: '蔬菜股市',
+  title: '今日菜价',
   icon: '📈',
   priority: 15,
   items: [
     {
       title: '查询今日菜价',
-      desc: '查看最新一轮蔬菜股市行情（涨红跌绿）及下一轮刷新倒计时',
+      desc: '查看最新一轮今日菜价行情（涨红跌绿）及下一轮刷新倒计时',
       commands: ['菜价', '今日菜价'],
     },
     {
-      title: '查单种作物走势',
-      desc: '查看指定作物的最新报价与近期轮次价格走势简表',
-      commands: ['菜价 <作物名>'],
+      title: '单种菜价排行',
+      desc: '查看指定作物的当前菜价排行对比（按报价降序）',
+      commands: ['菜价 <作物名>', '菜价排行 <作物名>'],
     },
     {
       title: '订阅菜价刷新提醒',
@@ -43,7 +43,7 @@ export class VegPrice extends PlanetPlugin {
           fnc: 'toggleSubscribe',
         },
         {
-          reg: `${rulePrefix}\\s*(今日)?菜价(?:\\s+(.+))?$`,
+          reg: `${rulePrefix}\\s*(?:今日)?菜价(?:排行)?(?:\\s+(.+))?$`,
           fnc: 'queryPrice',
         },
       ],
@@ -61,10 +61,10 @@ export class VegPrice extends PlanetPlugin {
 
   async queryPrice() {
     const raw = this.parseMsgPrefix()
-    const match = /^(?:今日)?菜价(?:\s+(.+))?$/.exec(raw)
+    const match = /^(?:今日)?菜价(?:排行)?(?:\s+(.+))?$/.exec(raw)
     const cropQuery = match?.[1]?.trim()
 
-    const { round, focusCrop, meta, error } = await queryVegPrices(cropQuery)
+    const { round, focusCrop, cropRanking, meta, error } = await queryVegPrices(cropQuery)
     if (!round) {
       await this.reply(`菜价查询失败：${error || '暂无行情数据，请稍后重试'}`)
       return true
@@ -78,13 +78,18 @@ export class VegPrice extends PlanetPlugin {
 
     const sourceBadge = `${meta.sourceName}${meta.isMock ? '（Mock演示）' : ''}${meta.fromCache ? ` · 缓存(${formatShortTime(meta.fetchedAt)})` : ''}`
     const fallbackLines = [
-      `【今日蔬菜股市行情】（${sourceBadge}）`,
+      `【今日菜价行情】（${sourceBadge}）`,
       `轮次：${round.roundLabel} | 距下一轮刷新约 ${round.countdownText}`,
       ...round.items.map(
         i => `▸ ${i.crop}：¥${i.price}（前轮 ¥${i.prevPrice}，${i.changePct > 0 ? '涨+' : i.changePct < 0 ? '跌' : ''}${i.changePct}%）`
       ),
-      ...(focusCrop?.history
-        ? [`\n${focusCrop.crop} 历史走势：${focusCrop.history.map(v => `¥${v}`).join(' → ')}`]
+      ...(focusCrop && cropRanking?.length
+        ? [
+            `\n【${focusCrop.crop} 单种菜价排行】`,
+            ...cropRanking.map(
+              (r, idx) => `#${idx + 1} ${r.crop}：¥${r.price}（${r.changePct > 0 ? '+' : ''}${r.changePct}% · ${r.reporter || '社区玩家'}）`
+            ),
+          ]
         : []),
       '\n上报入口：https://xbgd.sanha2333.cn/',
     ]
@@ -94,6 +99,7 @@ export class VegPrice extends PlanetPlugin {
       {
         round,
         focusCrop,
+        cropRanking,
         sourceLabel: sourceBadge,
         isMock: meta.isMock,
       },
@@ -136,7 +142,7 @@ export class VegPrice extends PlanetPlugin {
       .map(i => `${i.crop} ¥${i.price}(${i.changePct > 0 ? '+' : ''}${i.changePct}%)`)
       .join('、')
     const msg = [
-      '【蔬菜股市刷新预警】',
+      '【今日菜价刷新预警】',
       `下一轮菜价即将刷新（约 ${round.countdownText}）！`,
       `本轮热门行情：${top3}`,
       `数据来源：${meta.sourceName}${meta.isMock ? '（Mock）' : ''}`,

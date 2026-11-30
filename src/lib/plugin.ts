@@ -48,11 +48,37 @@ export class PlanetPlugin extends plugin {
    */
   async requireBind(): Promise<Planet.BindInfo | null> {
     const bind = this.getBindInfo()
-    if (!bind) {
-      await this.reply('发布/提交类功能需先绑定游戏 UID，请发送：p绑定 <7位UID>（例：p绑定 1000001）')
+    if (!bind || !bind.uid) {
+      // TODO: 公测后按实际游戏 UID 位数更新示例与校验提示
+      await this.reply('发布/提交类功能需先绑定游戏 UID，请发送：p绑定 <UID>（例：p绑定 1000001）')
       return null
     }
     return bind
+  }
+
+  /**
+   * 从当前消息中提取附带的图片链接/路径（兼容 e.img 与 e.message image 段）
+   */
+  extractImages(): string[] {
+    const urls: string[] = []
+    if (Array.isArray(this.e?.img)) {
+      for (const item of this.e.img) {
+        if (typeof item === 'string' && item.trim()) {
+          urls.push(item.trim())
+        }
+      }
+    }
+    if (Array.isArray(this.e?.message)) {
+      for (const seg of this.e.message) {
+        if (seg && typeof seg === 'object' && seg.type === 'image') {
+          const val = (seg as any).url || (seg as any).file
+          if (typeof val === 'string' && val.trim() && !urls.includes(val.trim())) {
+            urls.push(val.trim())
+          }
+        }
+      }
+    }
+    return urls
   }
 
   /**

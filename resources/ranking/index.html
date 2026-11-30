@@ -19,6 +19,7 @@
     <span>物种</span>
     <span>类别</span>
     <span>尺寸</span>
+    <span>捕获次数</span>
     <span>记录保持者</span>
   </div>
   {{each entries row idx}}
@@ -27,6 +28,7 @@
     <span class="sp">{{row.species}}</span>
     <span class="cat">{{row.category}}</span>
     <span class="sz">{{row.sizeCm}} cm</span>
+    <span class="cnt">{{row.catchCount || 1}} 次</span>
     <span class="pl">{{row.playerName}}</span>
   </div>
   {{/each}}

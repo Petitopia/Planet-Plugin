@@ -56,10 +56,24 @@ test('F0 Help renders dynamic registered modules and disclaimer', async () => {
   assert.match(e._renders[0].payload.sys.disclaimer, /非官方/)
 })
 
-test('F1 Bind, query.others enforcement, and unbind', async () => {
+test('F1 Bind, starCode bind/update/unbind, query.others enforcement, and unbind', async () => {
   const e1 = createMockEvent({ msg: 'p绑定 1234567', user_id: 111111 })
   await dispatchApp(Bind, e1)
   assert.equal(e1._renders.length, 1)
+
+  // 星空码绑定、更新、解绑
+  const starBind = createMockEvent({ msg: 'p绑定星空码 ab12cd34', user_id: 111111 })
+  await dispatchApp(Bind, starBind)
+  assert.equal(starBind._renders.length, 1)
+  assert.equal(starBind._renders[0].payload.sections[0].rows.find(r => r.label === '星空码')?.value, 'AB12CD34')
+
+  const starUpdate = createMockEvent({ msg: 'p更新星空码 XYZ98765', user_id: 111111 })
+  await dispatchApp(Bind, starUpdate)
+  assert.equal(starUpdate._renders[0].payload.sections[0].rows.find(r => r.label === '星空码')?.value, 'XYZ98765')
+
+  const starUnbind = createMockEvent({ msg: 'p解绑星空码', user_id: 111111 })
+  await dispatchApp(Bind, starUnbind)
+  assert.match(starUnbind._replies[0], /XYZ98765/)
 
   settings.setSingleConfig('config', 'query', { others: false })
   const eOther = createMockEvent({ msg: 'p我的', user_id: 222222, at: 111111 })
@@ -72,22 +86,32 @@ test('F1 Bind, query.others enforcement, and unbind', async () => {
   assert.equal(eOtherOk._renders.length, 1)
 })
 
-test('F2 Recipe searches by ingredient alias and returns Top3 fallback on miss', async () => {
+test('F2 Recipe searches by ingredient alias, effect options, and returns Top3 fallback on miss', async () => {
   const eHit = createMockEvent({ msg: 'p菜谱 食材 笋' })
   await dispatchApp(Recipe, eHit)
   assert.equal(eHit._renders.length, 1)
   assert.ok(eHit._renders[0].payload.recipes.some(r => r.name.includes('笋')))
+
+  const eEffOpts = createMockEvent({ msg: 'p菜谱 效果', adapter: 'QQBot' })
+  await dispatchApp(Recipe, eEffOpts)
+  assert.ok(Array.isArray(eEffOpts._replies[0]))
+  assert.match(eEffOpts._replies[0][0], /钓鱼之力/)
+
+  const eEffNum = createMockEvent({ msg: 'p菜谱 效果 1' })
+  await dispatchApp(Recipe, eEffNum)
+  assert.equal(eEffNum._renders.length, 1)
 
   const eMiss = createMockEvent({ msg: 'p菜谱 不存在的暗黑料理' })
   await dispatchApp(Recipe, eMiss)
   assert.match(eMiss._replies[0], /最相近候选/)
 })
 
-test('F3 VegPrice falls back to mock and renders price board', async () => {
-  const e = createMockEvent({ msg: 'p菜价 番茄' })
+test('F3 VegPrice falls back to mock and renders 今日菜价 & 单种菜价排行', async () => {
+  const e = createMockEvent({ msg: 'p菜价排行 番茄' })
   await dispatchApp(VegPrice, e)
   assert.equal(e._renders.length, 1)
   assert.equal(e._renders[0].payload.focusCrop.crop, '番茄')
+  assert.ok(Array.isArray(e._renders[0].payload.cropRanking) && e._renders[0].payload.cropRanking.length > 0)
   assert.equal(e._renders[0].payload.isMock, true)
 })
 
@@ -136,10 +160,10 @@ test('F7 Guide, F10 Neighbor, F11 Island, F12 Shop, F13 News, F14 Crossbreed, F1
   for (const [AppCls, msg] of [
     [Guide, 'p开荒 第3天'],
     [Neighbor, 'p友邻 云果'],
-    [Island, 'p星屿 规划 竹笋 龙血木'],
+    [Island, 'p星屿 特产 竹笋 龙血木'],
     [Shop, 'p卡池'],
     [News, 'p资讯'],
-    [Crossbreed, 'p杂交 月相玫瑰'],
+    [Crossbreed, 'p杂交 金色花'],
     [Code, 'p兑换码'],
     [Planet, 'p星球 76723'],
   ]) {
@@ -147,24 +171,62 @@ test('F7 Guide, F10 Neighbor, F11 Island, F12 Shop, F13 News, F14 Crossbreed, F1
     await dispatchApp(AppCls, e)
     assert.equal(e._renders.length, 1, `Expected render for ${msg}`)
   }
+
+  // 星球分享必须附带图片
+  const pNoImg = createMockEvent({ msg: 'p星球 分享 76723 迷宫花园', user_id: 111111 })
+  await dispatchApp(Planet, pNoImg)
+  assert.match(pNoImg._replies[0], /预览图片/)
+
+  const pWithImg = createMockEvent({
+    msg: 'p星球 分享 76723 迷宫花园',
+    user_id: 111111,
+    img: ['https://example.com/planet.png'],
+  })
+  await dispatchApp(Planet, pWithImg)
+  assert.match(pWithImg._replies[0], /分享成功/)
 })
 
-test('F8 Trade validates item catalog and includes compliance notice', async () => {
+test('F8 Trade validates item catalog, omits consignment note, and uses starCode/UID for wanted', async () => {
   const bad = createMockEvent({ msg: 'p寄售 发布 空气物品 5', user_id: 111111 })
   await dispatchApp(Trade, bad)
   assert.match(bad._replies[0], /物品库未找到/)
 
-  const ok = createMockEvent({ msg: 'p寄售 发布 笋 10 换木材', user_id: 111111 })
+  const ok = createMockEvent({ msg: 'p寄售 发布 笋 10', user_id: 111111 })
   await dispatchApp(Trade, ok)
   assert.match(ok._renders[0].payload.notice, /交易请在游戏内完成/)
+  assert.equal(ok._renders[0].payload.sections[0].rows.some(r => r.label === '备注'), false)
+
+  const wanted = createMockEvent({ msg: 'p求购 发布 树胶 5 AB12CD34', user_id: 111111 })
+  await dispatchApp(Trade, wanted)
+  assert.equal(wanted._renders[0].payload.sections[0].rows.find(r => r.label === '星空码/UID')?.value, 'AB12CD34')
 })
 
-test('F9 Ranking retains max size per player+species and flags out-of-range sizes for review', async () => {
-  const r1 = createMockEvent({ msg: 'p排行 提交 草鱼 65.5', user_id: 111111 })
-  await dispatchApp(Ranking, r1)
-  assert.match(r1._replies[0], /保留最大值/)
+test('F9 Ranking requires image & catchCount, retains max size per player+species, and flags out-of-range sizes', async () => {
+  const rNoImg = createMockEvent({ msg: 'p排行 提交 草鱼 65.5 3', user_id: 111111 })
+  await dispatchApp(Ranking, rNoImg)
+  assert.match(rNoImg._replies[0], /截图图片/)
 
-  const rHuge = createMockEvent({ msg: 'p排行 提交 草鱼 999.9', user_id: 111111 })
+  const rNoCount = createMockEvent({
+    msg: 'p排行 提交 草鱼 65.5',
+    user_id: 111111,
+    img: ['https://example.com/fish.png'],
+  })
+  await dispatchApp(Ranking, rNoCount)
+  assert.match(rNoCount._replies[0], /捕获次数/)
+
+  const r1 = createMockEvent({
+    msg: 'p排行 提交 草鱼 65.5 3',
+    user_id: 111111,
+    img: ['https://example.com/fish.png'],
+  })
+  await dispatchApp(Ranking, r1)
+  assert.match(r1._replies[0], /捕获 3 次/)
+
+  const rHuge = createMockEvent({
+    msg: 'p排行 提交 草鱼 999.9 1',
+    user_id: 111111,
+    img: ['https://example.com/fish2.png'],
+  })
   await dispatchApp(Ranking, rHuge)
   assert.match(rHuge._replies[0], /待复核队列/)
 })

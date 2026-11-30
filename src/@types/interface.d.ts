@@ -352,6 +352,8 @@ export namespace Planet {
     species: string
     category: string
     sizeCm: number
+    catchCount?: number
+    imageUrl?: string
     playerName: string
     playerQq: string
     status: 'approved' | 'pending_review'
@@ -406,6 +408,7 @@ export namespace Planet {
     code: string
     title: string
     description: string
+    imageUrl?: string
     authorQq: string
     authorName: string
     verifiedWithWorkshop: boolean
@@ -419,6 +422,7 @@ export namespace Planet {
   export interface BindInfo {
     qq: string
     uid: string
+    starCode?: string
     nickname?: string
     planetName?: string
     boundAt: string
