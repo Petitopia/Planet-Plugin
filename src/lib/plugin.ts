@@ -1,10 +1,150 @@
-import { rulePrefix } from './common.js'
+import type { Planet } from '#interface'
+import path from 'path'
+import _ from 'lodash'
+import { DISCLAIMER_TEXT, rulePrefix } from './common.js'
+import { pluginName, resourcesPath } from './path.js'
+import settings from './settings.js'
+import version from './version.js'
+import { readJson } from './storage.js'
+import { appendButtons } from './buttons.js'
 
-export class PetitPlugin extends plugin {
+export class PlanetPlugin extends plugin {
   /**
    * 移除插件指令前缀，返回原始消息内容
    */
-  parseMsgPrefix() {
-    return this.e.msg?.replace(new RegExp(rulePrefix), '').trim()
+  parseMsgPrefix(): string {
+    return (this.e?.msg || '').replace(new RegExp(rulePrefix), '').trim()
+  }
+
+  /**
+   * 获取当前或指定 QQ 的绑定信息
+   */
+  getBindInfo(qq?: string): Planet.BindInfo | null {
+    const targetQq = String(qq || this.e?.user_id || '')
+    if (!targetQq) return null
+    const map = readJson<Record<string, Planet.BindInfo>>('bind.json', {})
+    return map[targetQq] || null
+  }
+
+  /**
+   * 校验是否允许查询他人信息（受 config.yaml query.others 控制）
+   */
+  async resolveTargetQq(): Promise<{ ok: boolean; qq: string; isOther: boolean }> {
+    const selfQq = String(this.e?.user_id || '')
+    const atQq = this.e?.at ? String(this.e.at) : ''
+    if (!atQq || atQq === selfQq) {
+      return { ok: true, qq: selfQq, isOther: false }
+    }
+    const allowOthers = _.get(settings.getConfig('config'), 'query.others', true)
+    if (!allowOthers && !this.e?.isMaster) {
+      await this.reply('当前配置已关闭查询他人信息，仅支持查询自己的数据。')
+      return { ok: false, qq: atQq, isOther: true }
+    }
+    return { ok: true, qq: atQq, isOther: true }
+  }
+
+  /**
+   * UGC 发布类操作要求发送者已绑定 UID（F1）
+   */
+  async requireBind(): Promise<Planet.BindInfo | null> {
+    const bind = this.getBindInfo()
+    if (!bind) {
+      await this.reply('发布/提交类功能需先绑定游戏 UID，请发送：p绑定 <7位UID>（例：p绑定 1000001）')
+      return null
+    }
+    return bind
+  }
+
+  /**
+   * 判定是否为 Bot 主人或当前群管理员（取不到群权限时降级为仅 master）
+   */
+  isGroupAdminOrMaster(): boolean {
+    if (this.e?.isMaster) return true
+    if (!this.e?.isGroup) return false
+    const role = (this.e?.sender as any)?.role
+    if (role === 'owner' || role === 'admin') return true
+    if (typeof this.e?.member?.is_admin === 'boolean' && this.e.member.is_admin) return true
+    if (typeof this.e?.member?.is_owner === 'boolean' && this.e.member.is_owner) return true
+    return false
+  }
+
+  /**
+   * 获取提示类消息撤回配置（秒）
+   */
+  getRecallSeconds(): number {
+    const val = Number(_.get(settings.getConfig('config'), 'recallMsg', 0))
+    return Number.isFinite(val) && val > 0 ? Math.min(120, val) : 0
+  }
+
+  /**
+   * 封装图片渲染管线（对齐 ZZZ-Plugin），缺失 runtime 时返回 null 以便回退文本
+   */
+  async render(
+    renderPath: string,
+    renderData: Record<string, any> = {},
+    cfg: Record<string, any> = {}
+  ): Promise<any> {
+    const e = this.e || cfg?.e
+    if (!e?.runtime?.render) {
+      return null
+    }
+    const renderCfg = _.get(settings.getConfig('config'), 'render', { scale: 100 })
+    const scaleCfg = _.get(renderCfg, 'scale', 100)
+    const scaleCfgValue = Math.min(2, Math.max(0.5, scaleCfg / 100)) * 2
+    const scale = (cfg?.scale || 1) * scaleCfgValue
+    const pct = `style='transform:scale(${scale})'`
+    const layoutPathFull = path.join(resourcesPath, 'common/layout/')
+
+    return e.runtime.render(pluginName, renderPath, renderData, {
+      ...cfg,
+      beforeRender({ data }: { data: Record<string, any> }) {
+        const resPath = data.pluResPath || `${resourcesPath}/`
+        const layoutPath = `${resPath}common/layout/`
+        const idx = renderPath.lastIndexOf('/')
+        const renderPathDir = idx >= 0 ? renderPath.substring(0, idx + 1) : ''
+        const renderPathFull = `${resPath}${renderPathDir}`
+        return {
+          player: e?.playerCard,
+          ...data,
+          _res_path: resPath,
+          _layout_path: layoutPath,
+          defaultLayout: path.join(layoutPathFull, 'index.html'),
+          sys: {
+            scale: pct,
+            resourcesPath: resPath,
+            currentPath: renderPathFull,
+            header: path.join(layoutPathFull, 'header.html'),
+            disclaimer: DISCLAIMER_TEXT,
+            copyright: `Created By ${version.name} ${version.yunzai} & ${pluginName} v${version.version}`,
+            createdby: `Created By <span class="highlight">${pluginName}</span> <span class="ver">v${version.version}</span> & <span class="highlight">Petitopia</span>`,
+          },
+          quality: cfg.quality || 90,
+        }
+      },
+    })
+  }
+
+  /**
+   * 优先图片渲染并附加 QQBot 按钮；渲染不可用或失败时自动回退纯文本
+   */
+  async replyRender(
+    renderPath: string,
+    renderData: Record<string, any>,
+    fallbackText: string,
+    buttons?: any
+  ): Promise<boolean> {
+    try {
+      const img = await this.render(renderPath, renderData, { retType: 'base64' })
+      if (img) {
+        await this.reply(appendButtons(img, buttons))
+        return true
+      }
+    } catch (err) {
+      if (typeof logger !== 'undefined') {
+        logger.warn(`[${pluginName}] 渲染 ${renderPath} 失败，回退文本输出`, err)
+      }
+    }
+    await this.reply(appendButtons(fallbackText, buttons))
+    return true
   }
 }

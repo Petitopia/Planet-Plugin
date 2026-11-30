@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import { after, before, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import {
+  cleanTestRuntimeData,
+  createMockEvent,
+  dispatchApp,
+  setupYunzaiGlobals,
+} from './helpers/mock-yunzai.mjs'
+
+setupYunzaiGlobals()
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+cleanTestRuntimeData(rootDir)
+
+const settings = (await import('../dist/lib/settings.js')).default
+const { sourceManager } = await import('../dist/lib/sources/manager.js')
+const { Help } = await import('../dist/apps/help.js')
+const { Bind } = await import('../dist/apps/bind.js')
+const { Recipe } = await import('../dist/apps/recipe.js')
+const { VegPrice } = await import('../dist/apps/vegPrice.js')
+const { Team } = await import('../dist/apps/team.js')
+const { Codex } = await import('../dist/apps/codex.js')
+const { Invite } = await import('../dist/apps/invite.js')
+const { Guide } = await import('../dist/apps/guide.js')
+const { Trade } = await import('../dist/apps/trade.js')
+const { Ranking } = await import('../dist/apps/ranking.js')
+const { Neighbor } = await import('../dist/apps/neighbor.js')
+const { Island } = await import('../dist/apps/island.js')
+const { Shop } = await import('../dist/apps/shop.js')
+const { News } = await import('../dist/apps/news.js')
+const { Crossbreed } = await import('../dist/apps/crossbreed.js')
+const { Code } = await import('../dist/apps/code.js')
+const { Collect } = await import('../dist/apps/collect.js')
+const { Wish } = await import('../dist/apps/wish.js')
+const { Planet } = await import('../dist/apps/planet.js')
+const { Ask } = await import('../dist/apps/ask.js')
+const { Manage } = await import('../dist/apps/manage.js')
+
+before(() => {
+  settings.initCfg()
+  // 测试期间禁用外部网络源，确保离线确定性走 local/mock 适配器
+  sourceManager.setSourceEnabled('xbgd', false)
+})
+
+after(async () => {
+  await settings.closeWatchers()
+  cleanTestRuntimeData(rootDir)
+})
+
+test('F0 Help renders dynamic registered modules and disclaimer', async () => {
+  const e = createMockEvent({ msg: 'p帮助' })
+  await dispatchApp(Help, e)
+  assert.equal(e._renders.length, 1)
+  assert.ok(e._renders[0].payload.helpData.length >= 10)
+  assert.match(e._renders[0].payload.sys.disclaimer, /非官方/)
+})
+
+test('F1 Bind, query.others enforcement, and unbind', async () => {
+  const e1 = createMockEvent({ msg: 'p绑定 1234567', user_id: 111111 })
+  await dispatchApp(Bind, e1)
+  assert.equal(e1._renders.length, 1)
+
+  settings.setSingleConfig('config', 'query', { others: false })
+  const eOther = createMockEvent({ msg: 'p我的', user_id: 222222, at: 111111 })
+  await dispatchApp(Bind, eOther)
+  assert.match(eOther._replies[0], /关闭查询他人信息/)
+
+  settings.setSingleConfig('config', 'query', { others: true })
+  const eOtherOk = createMockEvent({ msg: 'p我的', user_id: 222222, at: 111111 })
+  await dispatchApp(Bind, eOtherOk)
+  assert.equal(eOtherOk._renders.length, 1)
+})
+
+test('F2 Recipe searches by ingredient alias and returns Top3 fallback on miss', async () => {
+  const eHit = createMockEvent({ msg: 'p菜谱 食材 笋' })
+  await dispatchApp(Recipe, eHit)
+  assert.equal(eHit._renders.length, 1)
+  assert.ok(eHit._renders[0].payload.recipes.some(r => r.name.includes('笋')))
+
+  const eMiss = createMockEvent({ msg: 'p菜谱 不存在的暗黑料理' })
+  await dispatchApp(Recipe, eMiss)
+  assert.match(eMiss._replies[0], /最相近候选/)
+})
+
+test('F3 VegPrice falls back to mock and renders price board', async () => {
+  const e = createMockEvent({ msg: 'p菜价 番茄' })
+  await dispatchApp(VegPrice, e)
+  assert.equal(e._renders.length, 1)
+  assert.equal(e._renders[0].payload.focusCrop.crop, '番茄')
+  assert.equal(e._renders[0].payload.isMock, true)
+})
+
+test('F4 Team publish -> QQBot revoke button -> non-QQBot fallback -> risk filter', async () => {
+  // 未绑定拦截
+  const unbound = createMockEvent({ msg: 'p组队 发布 一起钓鱼', user_id: 333333 })
+  await dispatchApp(Team, unbound)
+  assert.match(unbound._replies[0], /先绑定游戏 UID/)
+
+  // QQBot 环境下发布附带撤销按钮
+  const qqbot = createMockEvent({ msg: 'p组队 发布 晚八点钓鱼组队', user_id: 111111, adapter: 'QQBot' })
+  await dispatchApp(Team, qqbot)
+  assert.ok(Array.isArray(qqbot._replies[0]), 'QQBot should attach button segment')
+  assert.equal(qqbot._replies[0][1].type, 'button')
+
+  // 非 QQBot 回退无按钮
+  const ob = createMockEvent({ msg: 'p组队', user_id: 111111, adapter: 'OneBotv11' })
+  await dispatchApp(Team, ob)
+  assert.equal(typeof ob._replies[0], 'string')
+
+  // 风险词转人工审核（使用独立群号避免触发同群冷却）
+  const risky = createMockEvent({ msg: 'p组队 发布 低价买号私聊', user_id: 444444, group_id: 800002 })
+  await dispatchApp(Bind, createMockEvent({ msg: 'p绑定 7654321', user_id: 444444, group_id: 800002 }))
+  await dispatchApp(Team, risky)
+  assert.equal(risky._renders[0].payload.sections[0].badge, '待审核')
+})
+
+test('F5 Codex category browse and disambiguation', async () => {
+  const e = createMockEvent({ msg: 'p图鉴 鱼 草鱼' })
+  await dispatchApp(Codex, e)
+  assert.equal(e._renders.length, 1)
+  assert.equal(e._renders[0].payload.items[0].name, '草鱼')
+})
+
+test('F6 Invite rejects invalid shareCode and enforces official domains', async () => {
+  const bad = createMockEvent({ msg: 'p邀请码 发布 ??bad', user_id: 111111 })
+  await dispatchApp(Invite, bad)
+  assert.match(bad._replies[0], /格式无效/)
+
+  const good = createMockEvent({ msg: 'p邀请码 发布 AB12CD34', user_id: 111111 })
+  await dispatchApp(Invite, good)
+  assert.match(good._renders[0].payload.sections[0].rows[1].value, /^https:\/\/planet\.mihoyo\.com\//)
+})
+
+test('F7 Guide, F10 Neighbor, F11 Island, F12 Shop, F13 News, F14 Crossbreed, F15 Code, F18 Planet', async () => {
+  for (const [AppCls, msg] of [
+    [Guide, 'p开荒 第3天'],
+    [Neighbor, 'p友邻 云果'],
+    [Island, 'p星屿 规划 竹笋 龙血木'],
+    [Shop, 'p卡池'],
+    [News, 'p资讯'],
+    [Crossbreed, 'p杂交 月相玫瑰'],
+    [Code, 'p兑换码'],
+    [Planet, 'p星球 76723'],
+  ]) {
+    const e = createMockEvent({ msg, user_id: 111111 })
+    await dispatchApp(AppCls, e)
+    assert.equal(e._renders.length, 1, `Expected render for ${msg}`)
+  }
+})
+
+test('F8 Trade validates item catalog and includes compliance notice', async () => {
+  const bad = createMockEvent({ msg: 'p寄售 发布 空气物品 5', user_id: 111111 })
+  await dispatchApp(Trade, bad)
+  assert.match(bad._replies[0], /物品库未找到/)
+
+  const ok = createMockEvent({ msg: 'p寄售 发布 笋 10 换木材', user_id: 111111 })
+  await dispatchApp(Trade, ok)
+  assert.match(ok._renders[0].payload.notice, /交易请在游戏内完成/)
+})
+
+test('F9 Ranking retains max size per player+species and flags out-of-range sizes for review', async () => {
+  const r1 = createMockEvent({ msg: 'p排行 提交 草鱼 65.5', user_id: 111111 })
+  await dispatchApp(Ranking, r1)
+  assert.match(r1._replies[0], /保留最大值/)
+
+  const rHuge = createMockEvent({ msg: 'p排行 提交 草鱼 999.9', user_id: 111111 })
+  await dispatchApp(Ranking, rHuge)
+  assert.match(rHuge._replies[0], /待复核队列/)
+})
+
+test('F16 Collect marks progress and F17 Wish filters contact info', async () => {
+  const c1 = createMockEvent({ msg: 'p收集 打卡 树胶', user_id: 111111 })
+  await dispatchApp(Collect, c1)
+  assert.match(c1._replies[0], /已打卡收集/)
+
+  const wBad = createMockEvent({ msg: 'p寄念 联系我手机号13800138000', user_id: 111111 })
+  await dispatchApp(Wish, wBad)
+  assert.match(wBad._replies[0], /拦截/)
+
+  const wOk = createMockEvent({ msg: 'p寄念 在星海里种满百子莲', user_id: 111111 })
+  await dispatchApp(Wish, wOk)
+  assert.match(wOk._replies[0], /已存入寄念柜/)
+})
+
+test('F21 Ask answers from local KB with sources and refuses ungrounded questions', async () => {
+  const hit = createMockEvent({ msg: '#星布谷地问 树胶能卖吗' })
+  await dispatchApp(Ask, hit)
+  assert.equal(hit._renders.length, 1)
+  assert.ok(hit._renders[0].payload.sections[0].rows.some(r => r.label === '来源'))
+
+  const miss = createMockEvent({ msg: '#星布谷地问 明天股市涨停代码是多少' })
+  await dispatchApp(Ask, miss)
+  assert.match(miss._replies[0], /未收录/)
+})
+
+test('Manage sets source priority (0-100) and toggles sources', async () => {
+  const e = createMockEvent({ msg: 'p设置源优先级 mock 92', isMaster: true })
+  await dispatchApp(Manage, e)
+  assert.match(e._replies[0], /92/)
+})

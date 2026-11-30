@@ -34,5 +34,5 @@ export const configPath = path.join(pluginPath, 'config')
 /** 默认配置路径 */
 export const defPath = path.join(pluginPath, 'defSet')
 
-/** data 路径（Yunzai 根目录 data/Petit-Plugin） */
+/** data 路径（Yunzai 根目录 data/Planet-Plugin） */
 export const dataPath = path.join(yunzaiPath, 'data', pluginName)

@@ -11,7 +11,7 @@ import type {
   MessageRet
 } from 'icqq'
 import type Runtime from '../../../../../lib/plugins/runtime.js'
-import type { ZZZ } from '#interface'
+import type { Planet } from '#interface'
 
 type _EventMap_ = Pick<OriEventMap, Exclude<keyof OriEventMap, 'message.group' | 'message' | 'message.private'>>
 
@@ -262,5 +262,5 @@ export interface EventType extends Message {
   /** 游戏标识 */
   game: string
   /** 玩家信息 */
-  playerCard?: ZZZ.playerCard
+  playerCard?: Planet.playerCard
 }
