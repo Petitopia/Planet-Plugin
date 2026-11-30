@@ -8,20 +8,15 @@ import { submitGiantRanking } from '../model/community.js'
 import { resolveAlias } from '../utils/fuzzy.js'
 
 registerHelpModule({
-  id: 'ranking',
-  title: '巨物排行榜',
-  icon: '🏆',
-  priority: 45,
+  id: 'community',
+  title: '星谷社区',
+  icon: '🌌',
+  priority: 40,
   items: [
     {
-      title: '查询巨物榜',
-      desc: '查看全站巨物总榜或指定物种榜单（按尺寸降序）',
-      commands: ['排行', '排行 <物种名>'],
-    },
-    {
-      title: '提交巨物记录',
-      desc: '提交鱼类/海洋生物尺寸（cm）与捕获次数（需附带游戏截图），同人同物种保留最大值',
-      commands: ['排行 提交 <物种名> <尺寸> <捕获次数>（附图片）'],
+      title: '巨物排行榜',
+      desc: '查看全站或指定物种巨物尺寸榜，或附截图提交记录',
+      commands: ['排行 [物种名]', '排行 提交 <物种> <尺寸> <次数>'],
       needBind: true,
     },
   ],

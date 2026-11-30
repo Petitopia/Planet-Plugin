@@ -18,10 +18,21 @@ export interface HelpModule {
 const modules = new Map<string, HelpModule>()
 
 /**
- * 注册功能模块到帮助系统，新增 app 后无需手改帮助模板即可收录
+ * 注册功能模块到帮助系统；相同 id 的模块会自动合并 items，避免重复条目
  */
 export function registerHelpModule(mod: HelpModule): void {
-  modules.set(mod.id, mod)
+  const existing = modules.get(mod.id)
+  if (!existing) {
+    modules.set(mod.id, { ...mod, items: [...mod.items] })
+    return
+  }
+  const seen = new Set(existing.items.map(it => it.title))
+  for (const item of mod.items) {
+    if (!seen.has(item.title)) {
+      existing.items.push(item)
+      seen.add(item.title)
+    }
+  }
 }
 
 export function getHelpModules(includeAdmin = false): HelpModule[] {

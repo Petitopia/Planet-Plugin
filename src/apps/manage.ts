@@ -8,8 +8,8 @@ import { sourceManager } from '../lib/sources/manager.js'
 import version from '../lib/version.js'
 
 registerHelpModule({
-  id: 'manage',
-  title: '管理与数据源',
+  id: 'admin',
+  title: '系统管理',
   icon: '⚙️',
   priority: 100,
   adminOnly: true,

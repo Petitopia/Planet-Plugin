@@ -7,20 +7,15 @@ import { getAllCrossbreed } from '../model/catalog.js'
 import { resolveAlias } from '../utils/fuzzy.js'
 
 registerHelpModule({
-  id: 'crossbreed',
-  title: '杂交与变异',
-  icon: '🌸',
-  priority: 70,
+  id: 'codex',
+  title: '星谷图鉴',
+  icon: '📘',
+  priority: 20,
   items: [
     {
-      title: '花朵杂交反查',
-      desc: '输入目标花朵/色系（如金边大丽花、金色花、月相玫瑰），反查需要哪些母本杂交得出（亦支持双母本正查）',
-      commands: ['杂交', '杂交 <目标花名>', '杂交 <花A> <花B>'],
-    },
-    {
-      title: '作物变异指南',
-      desc: '查看超肥 / 奇异 / 梦幻果王触发条件与九宫格培育建议',
-      commands: ['变异'],
+      title: '花朵杂交与作物变异',
+      desc: '输入目标花名反查母本配方或双母本正查，查看作物变异条件',
+      commands: ['杂交 [花名]', '变异'],
     },
   ],
 })
@@ -110,7 +105,7 @@ export class Crossbreed extends PlanetPlugin {
         enTitle: 'FLOWER CROSSBREED',
         title: q ? (isReverse ? `花朵杂交反查 · ${q}` : `花卉杂交 · ${q}`) : '花卉杂交规则总览',
         subtitle: '支持输入目标花名反查母本配方（如 p杂交 金色花），也支持双母本正查',
-        sourceLabel: res.meta.sourceName,
+        sourceLabel: res.meta.isMock ? 'Mock 演示数据' : '',
         sections: matched.map(m => ({
           title: m.name,
           badge: isReverse ? '反查' : '杂交',
@@ -158,7 +153,7 @@ export class Crossbreed extends PlanetPlugin {
         enTitle: 'CROP MUTATION',
         title: '作物变异条件与培育建议',
         subtitle: '超肥 / 奇异 / 梦幻果王触发条件汇总',
-        sourceLabel: res.meta.sourceName,
+        sourceLabel: res.meta.isMock ? 'Mock 演示数据' : '',
         sections: mutations.map(m => ({
           title: m.name,
           badge: '变异',

@@ -7,25 +7,15 @@ import settings from '../lib/settings.js'
 import { RECIPE_EFFECTS, searchRecipes } from '../model/catalog.js'
 
 registerHelpModule({
-  id: 'recipe',
-  title: '菜谱图鉴',
-  icon: '🍳',
-  priority: 10,
+  id: 'codex',
+  title: '星谷图鉴',
+  icon: '📘',
+  priority: 20,
   items: [
     {
-      title: '查询菜谱',
-      desc: '按菜名/别名模糊查菜谱详情（含食材品质、厨具、体力与增益阶数）',
-      commands: ['菜谱 <菜名>'],
-    },
-    {
-      title: '按效果选择菜谱',
-      desc: `直接选择增益效果筛选料理（${RECIPE_EFFECTS.join(' / ')}）`,
-      commands: ['菜谱 效果', '菜谱 效果 <编号或效果名>'],
-    },
-    {
-      title: '食材/厨具反查',
-      desc: '反查含指定食材或指定厨具（煮锅/榨汁机/烤箱）的全部料理',
-      commands: ['菜谱 食材 <食材名>', '菜谱 <厨具>'],
+      title: '菜谱查询与反查',
+      desc: `按菜名、食材、厨具或增益效果（${RECIPE_EFFECTS.join(' / ')}）查菜谱`,
+      commands: ['菜谱 <菜名>', '菜谱 食材 <食材名>', '菜谱 效果'],
     },
   ],
 })
@@ -101,7 +91,7 @@ export class Recipe extends PlanetPlugin {
         const slots = r.slots.map(s => `[${s.quality}]${(s.anyOf || [s.type]).join('/')}`).join(' + ')
         const effs = r.effects.map(e => `${e.name}(${e.tier}): ${e.desc}`).join('；')
         const tag = r.verified === 'unverified' ? '（待公测核对）' : ''
-        return `▸ ${r.name}${tag} [${r.category} / Lv.${r.level} / ${r.cooker} / 体力+${r.stamina}]\n  食材：${slots}\n  效果：${effs}\n  来源：${r.source}`
+        return `▸ ${r.name}${tag} [${r.category} / Lv.${r.level} / ${r.cooker} / 体力+${r.stamina}]\n  食材：${slots}\n  效果：${effs}`
       }),
       ...(res.mode === 'all' ? [`\n${effectOptionsTip}（发送 p菜谱 效果 <编号> 快速筛选）`] : []),
     ].join('\n')
@@ -115,7 +105,7 @@ export class Recipe extends PlanetPlugin {
         subtitle,
         recipes: list,
         effectOptions: [...RECIPE_EFFECTS],
-        sourceLabel: res.meta.note || res.meta.sourceName,
+        sourceLabel: res.meta.isMock ? 'Mock 演示数据' : '',
         isMock: res.meta.isMock,
       },
       fallback,

@@ -6,21 +6,15 @@ import settings from '../lib/settings.js'
 import { sourceManager } from '../lib/sources/manager.js'
 
 registerHelpModule({
-  id: 'news',
-  title: '米游社资讯',
-  icon: '📰',
-  priority: 65,
+  id: 'community',
+  title: '星谷社区',
+  icon: '🌌',
+  priority: 40,
   items: [
     {
-      title: '查看最新公告与热帖',
-      desc: '拉取米游社 planet 版区最新公告、攻略与热帖（当前为预留/Mock 接口）',
-      commands: ['资讯', '公告'],
-    },
-    {
-      title: '订阅资讯推送',
-      desc: '群管理员开启/关闭定时资讯推送（受礼貌抓取间隔与退避控制）',
-      commands: ['资讯订阅'],
-      adminOnly: true,
+      title: '米游社资讯',
+      desc: '查看米游社 planet 版区最新公告、攻略与热帖，支持群订阅推送',
+      commands: ['资讯', '公告', '资讯订阅'],
     },
   ],
 })

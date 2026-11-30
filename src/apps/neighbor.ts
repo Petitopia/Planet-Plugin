@@ -7,20 +7,15 @@ import { calcBirthdayCountdown, getAllNeighbors } from '../model/catalog.js'
 import { fuzzySearch } from '../utils/fuzzy.js'
 
 registerHelpModule({
-  id: 'neighbor',
-  title: '友邻手册',
-  icon: '🐾',
-  priority: 50,
+  id: 'codex',
+  title: '星谷图鉴',
+  icon: '📘',
+  priority: 20,
   items: [
     {
-      title: '友邻图鉴与好感指南',
-      desc: '查看全部友邻或指定友邻的增益、礼物偏好与专属委托',
-      commands: ['友邻', '友邻 <名字>', '好感 <名字>'],
-    },
-    {
-      title: '友邻生日倒计时',
-      desc: '查看近期友邻生日（今天/N天后），管理员可开启每日提醒',
-      commands: ['生日', '生日订阅'],
+      title: '友邻档案与生日提醒',
+      desc: '查友邻增益、礼物偏好、专属委托与近期生日倒计时',
+      commands: ['友邻 [名字]', '生日', '生日订阅'],
     },
   ],
 })
@@ -95,7 +90,7 @@ export class Neighbor extends PlanetPlugin {
         title: query ? `友邻档案 · ${targets[0].name}` : '星布谷地友邻总览',
         subtitle: '官方公开信息优先，未确认数值严格标注「官方未公开」',
         neighbors: enriched,
-        sourceLabel: res.meta.sourceName,
+        sourceLabel: res.meta.isMock ? 'Mock 演示数据' : '',
         isMock: res.meta.isMock,
       },
       fallback
@@ -122,7 +117,7 @@ export class Neighbor extends PlanetPlugin {
         enTitle: 'BIRTHDAY CALENDAR',
         title: '友邻生日倒计时一览',
         subtitle: '提前准备喜好礼物，冲刺 2 心专属委托',
-        sourceLabel: res.meta.sourceName,
+        sourceLabel: res.meta.isMock ? 'Mock 演示数据' : '',
         sections: [
           {
             title: '近期生日排期',

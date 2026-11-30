@@ -5,13 +5,13 @@ import settings from '../lib/settings.js'
 import { answerQuestion } from '../model/qa.js'
 
 registerHelpModule({
-  id: 'ask',
-  title: '知识问答',
-  icon: '💡',
-  priority: 95,
+  id: 'community',
+  title: '星谷社区',
+  icon: '🌌',
+  priority: 40,
   items: [
     {
-      title: '星布谷地知识助手',
+      title: '知识问答助手',
       desc: '优先命中本地结构化知识库并附来源；知识库外默认拒答防幻觉',
       commands: ['#星布谷地问 <问题>'],
     },

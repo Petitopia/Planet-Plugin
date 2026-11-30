@@ -52,7 +52,10 @@ test('F0 Help renders dynamic registered modules and disclaimer', async () => {
   const e = createMockEvent({ msg: 'p帮助' })
   await dispatchApp(Help, e)
   assert.equal(e._renders.length, 1)
-  assert.ok(e._renders[0].payload.helpData.length >= 10)
+  assert.deepEqual(
+    e._renders[0].payload.helpData.map(m => m.title),
+    ['个人账号', '星谷图鉴', '星谷交易', '星谷社区']
+  )
   assert.match(e._renders[0].payload.sys.disclaimer, /非官方/)
 })
 
@@ -139,14 +142,37 @@ test('F4 Team publish -> QQBot revoke button -> non-QQBot fallback -> risk filte
   assert.equal(risky._renders[0].payload.sections[0].badge, '待审核')
 })
 
-test('F5 Codex category browse and disambiguation', async () => {
+test('F5 Codex category browse, disambiguation, and unified cross-domain search without source spam', async () => {
   const e = createMockEvent({ msg: 'p图鉴 鱼 草鱼' })
   await dispatchApp(Codex, e)
   assert.equal(e._renders.length, 1)
   assert.equal(e._renders[0].payload.items[0].name, '草鱼')
+  assert.equal(e._renders[0].payload.entries[0].name, '草鱼')
+
+  // 统一检索菜谱、友邻、花朵杂交、服装
+  for (const [q, expectedName, expectedKind] of [
+    ['p图鉴 鲜笋蘑菇煲', '鲜笋蘑菇煲', '菜谱'],
+    ['p图鉴 云果', '云果', '友邻'],
+    ['p图鉴 金色花', '大丽花杂交（暖霞系）', '花朵杂交'],
+    ['p图鉴 星空背带裤', '星空背带裤', '服装'],
+  ]) {
+    const ev = createMockEvent({ msg: q })
+    await dispatchApp(Codex, ev)
+    assert.equal(ev._renders.length, 1, `Expected render for ${q}`)
+    assert.ok(
+      ev._renders[0].payload.entries.some(en => en.name === expectedName && en.kindLabel.includes(expectedKind)),
+      `Expected ${expectedName} (${expectedKind}) for ${q}`
+    )
+  }
+
+  // 验证菜谱与图鉴输出不再附加“来源：”
+  const rec = createMockEvent({ msg: 'p菜谱 食材 番茄' })
+  await dispatchApp(Recipe, rec)
+  assert.equal(rec._renders.length, 1)
+  assert.equal(rec._renders[0].payload.sourceLabel, '')
 })
 
-test('F6 Invite rejects invalid shareCode and enforces official domains', async () => {
+test('F6 Invite rejects invalid shareCode, enforces official domains, and auto-fills bound starCode', async () => {
   const bad = createMockEvent({ msg: 'p邀请码 发布 ??bad', user_id: 111111 })
   await dispatchApp(Invite, bad)
   assert.match(bad._replies[0], /格式无效/)
@@ -154,6 +180,14 @@ test('F6 Invite rejects invalid shareCode and enforces official domains', async 
   const good = createMockEvent({ msg: 'p邀请码 发布 AB12CD34', user_id: 111111 })
   await dispatchApp(Invite, good)
   assert.match(good._renders[0].payload.sections[0].rows[1].value, /^https:\/\/planet\.mihoyo\.com\//)
+
+  // 绑定星空码后可免输入邀请码直接发布
+  await dispatchApp(Bind, createMockEvent({ msg: 'p绑定星空码 STAR9988', user_id: 555555 }))
+  await dispatchApp(Bind, createMockEvent({ msg: 'p绑定 5556667', user_id: 555555 }))
+  const autoInvite = createMockEvent({ msg: 'p邀请码 发布', user_id: 555555, group_id: 800005 })
+  await dispatchApp(Invite, autoInvite)
+  assert.equal(autoInvite._renders.length, 1)
+  assert.equal(autoInvite._renders[0].payload.sections[0].rows[0].value, 'STAR9988')
 })
 
 test('F7 Guide, F10 Neighbor, F11 Island, F12 Shop, F13 News, F14 Crossbreed, F15 Code, F18 Planet', async () => {
@@ -184,6 +218,16 @@ test('F7 Guide, F10 Neighbor, F11 Island, F12 Shop, F13 News, F14 Crossbreed, F1
   })
   await dispatchApp(Planet, pWithImg)
   assert.match(pWithImg._replies[0], /分享成功/)
+
+  // 绑定星空码后分享星球可免输编号
+  const pAutoCode = createMockEvent({
+    msg: 'p星球 分享 我的星空小岛',
+    user_id: 555555,
+    group_id: 800005,
+    img: ['https://example.com/planet2.png'],
+  })
+  await dispatchApp(Planet, pAutoCode)
+  assert.match(pAutoCode._replies[0], /STAR9988 分享成功/)
 })
 
 test('F8 Trade validates item catalog, omits consignment note, and uses starCode/UID for wanted', async () => {

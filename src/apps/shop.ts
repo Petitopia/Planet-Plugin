@@ -11,20 +11,15 @@ import settings from '../lib/settings.js'
 import { sourceManager } from '../lib/sources/manager.js'
 
 registerHelpModule({
-  id: 'shop',
-  title: '商店与卡池',
-  icon: '🛍️',
-  priority: 60,
+  id: 'trade',
+  title: '星谷交易',
+  icon: '💰',
+  priority: 30,
   items: [
     {
-      title: '格连商店 / 电视购物',
-      desc: '查看商店轮换机制与玩家上报的今日刷新物品',
-      commands: ['商店', '商店 上报 <内容>'],
-    },
-    {
-      title: '家具/部件卡池说明',
-      desc: '查看卡池出货机制、定价档位与公测定轨说明',
-      commands: ['卡池'],
+      title: '格连商店与卡池',
+      desc: '查看格连商店/电视购物轮换机制、玩家上报及卡池说明',
+      commands: ['商店', '商店 上报 <内容>', '卡池'],
     },
   ],
 })

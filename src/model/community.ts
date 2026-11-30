@@ -50,6 +50,7 @@ export async function publishTeamPost(params: {
   content: string
   actorQq: string
   actorName: string
+  planetCode?: string
   groupId?: string
 }): Promise<{ ok: boolean; message: string; post?: Planet.TeamPost; meta?: Planet.SourceMeta }> {
   const text = params.content.trim()
@@ -74,6 +75,7 @@ export async function publishTeamPost(params: {
     content: text,
     authorQq: params.actorQq,
     authorName: params.actorName,
+    planetCode: params.planetCode,
     status: mod.reviewRequired ? 'pending_review' : 'open',
     createdAt: new Date().toISOString(),
   }

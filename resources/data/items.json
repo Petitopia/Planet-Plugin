@@ -358,5 +358,31 @@
     "source": "杏鲍菇手册整理",
     "verified": "beta",
     "updatedAt": "2026-11-29"
+  },
+  {
+    "id": "item-cloth-001",
+    "name": "星空背带裤",
+    "aliases": ["背带裤", "星空工装裤"],
+    "category": "服装",
+    "quality": "稀有",
+    "obtain": { "time": "每日轮换", "weather": "任意", "place": "格连商店服饰区 / 星屿宝箱", "season": "全季节" },
+    "usage": ["角色外观穿搭", "服装图鉴收集"],
+    "sellPriority": "服装图鉴收藏品，建议保留",
+    "source": "三测服饰图鉴整理",
+    "verified": "beta",
+    "updatedAt": "2026-11-29"
+  },
+  {
+    "id": "item-cloth-002",
+    "name": "露卡草帽",
+    "aliases": ["草帽", "遮阳草帽"],
+    "category": "服装",
+    "quality": "普通",
+    "obtain": { "time": "全天", "weather": "任意", "place": "开荒初期任务奖励 / 服饰商店", "season": "全季节" },
+    "usage": ["角色头部配饰穿搭", "服装图鉴收集"],
+    "sellPriority": "基础穿搭单品，建议保留",
+    "source": "三测服饰图鉴整理",
+    "verified": "beta",
+    "updatedAt": "2026-11-29"
   }
 ]

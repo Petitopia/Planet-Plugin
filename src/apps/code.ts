@@ -6,14 +6,14 @@ import settings from '../lib/settings.js'
 import { getAllCodes } from '../model/catalog.js'
 
 registerHelpModule({
-  id: 'code',
-  title: '兑换码库',
-  icon: '🎁',
-  priority: 75,
+  id: 'community',
+  title: '星谷社区',
+  icon: '🌌',
+  priority: 40,
   items: [
     {
-      title: '查询有效兑换码',
-      desc: '列出当前有效官方兑换码、奖励内容、来源及有效期（自动隐藏过期码）',
+      title: '兑换码库',
+      desc: '列出当前有效官方兑换码、奖励内容及有效期',
       commands: ['兑换码', 'code'],
     },
   ],
@@ -48,9 +48,9 @@ export class Code extends PlanetPlugin {
     }
 
     const fallback = [
-      `【星布谷地有效兑换码】（${res.meta.note || res.meta.sourceName}）`,
+      '【星布谷地有效兑换码】',
       ...active.map(
-        c => `▸ ${c.code}\n  奖励：${c.reward}\n  来源：${c.origin} | 有效期至：${c.validUntil}`
+        c => `▸ ${c.code}\n  奖励：${c.reward} | 有效期至：${c.validUntil}`
       ),
     ].join('\n')
 
@@ -59,8 +59,8 @@ export class Code extends PlanetPlugin {
       {
         enTitle: 'REDEEM CODES',
         title: '星布谷地官方兑换码',
-        subtitle: '仅收录明确官方来源的兑换码 · 过期自动隐藏',
-        sourceLabel: res.meta.sourceName,
+        subtitle: '自动隐藏已过期兑换码',
+        sourceLabel: res.meta.isMock ? 'Mock 演示数据' : '',
         isMock: res.meta.isMock,
         sections: active.map(c => ({
           title: c.code,
@@ -68,7 +68,6 @@ export class Code extends PlanetPlugin {
           badgeType: 'mint',
           rows: [
             { label: '奖励内容', value: c.reward },
-            { label: '来源说明', value: c.origin },
           ],
         })),
       },

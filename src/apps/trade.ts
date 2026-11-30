@@ -9,25 +9,14 @@ import { publishTrade } from '../model/community.js'
 
 registerHelpModule({
   id: 'trade',
-  title: '寄售与求购',
-  icon: '🧺',
-  priority: 40,
+  title: '星谷交易',
+  icon: '💰',
+  priority: 30,
   items: [
     {
-      title: '查看寄售/求购列表',
-      desc: '查看当前玩家发布的寄售与求购信息',
-      commands: ['寄售', '求购'],
-    },
-    {
-      title: '发布寄售/求购',
-      desc: '校验物品库命中后上架（寄售无需备注；求购可填写星空码或 UID 方便联系）',
-      commands: ['寄售 发布 <物品名> [数量]', '求购 发布 <物品名> [数量] [星空码/UID]'],
-      needBind: true,
-    },
-    {
-      title: '关闭交易单',
-      desc: '发布者本人或管理员关闭对应编号的寄售/求购记录',
-      commands: ['寄售 完成 <编号>', '求购 完成 <编号>'],
+      title: '寄售与求购',
+      desc: '查看或发布玩家寄售/求购信息（需绑定 UID）',
+      commands: ['寄售', '求购', '寄售 发布 <物品> [数量]', '求购 发布 <物品> [数量] [星空码/UID]'],
       needBind: true,
     },
   ],

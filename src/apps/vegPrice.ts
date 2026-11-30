@@ -6,26 +6,15 @@ import settings from '../lib/settings.js'
 import { queryVegPrices } from '../model/community.js'
 
 registerHelpModule({
-  id: 'vegPrice',
-  title: '今日菜价',
-  icon: '📈',
-  priority: 15,
+  id: 'trade',
+  title: '星谷交易',
+  icon: '💰',
+  priority: 30,
   items: [
     {
-      title: '查询今日菜价',
-      desc: '查看最新一轮今日菜价行情（涨红跌绿）及下一轮刷新倒计时',
-      commands: ['菜价', '今日菜价'],
-    },
-    {
-      title: '单种菜价排行',
-      desc: '查看指定作物的当前菜价排行对比（按报价降序）',
-      commands: ['菜价 <作物名>', '菜价排行 <作物名>'],
-    },
-    {
-      title: '订阅菜价刷新提醒',
-      desc: '群管理员开启/关闭每轮菜价刷新前定时推送',
-      commands: ['菜价订阅'],
-      adminOnly: true,
+      title: '今日菜价与排行',
+      desc: '查看今日菜价行情、单种作物排行及刷新提醒订阅',
+      commands: ['菜价', '菜价 <作物名>', '菜价订阅'],
     },
   ],
 })

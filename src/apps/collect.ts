@@ -8,15 +8,15 @@ import { getCollectProgress, saveCollectProgress } from '../model/community.js'
 import { resolveAlias } from '../utils/fuzzy.js'
 
 registerHelpModule({
-  id: 'collect',
-  title: '收集进度',
-  icon: '✅',
-  priority: 80,
+  id: 'account',
+  title: '个人账号',
+  icon: '🪪',
+  priority: 10,
   items: [
     {
-      title: '图鉴收集打卡',
+      title: '图鉴收集进度',
       desc: '标记或撤销已收集物品，支持类别过滤与文本清单导出',
-      commands: ['收集 打卡 <物品名>', '收集 撤销 <物品名>', '收集 进度', '收集 <类别>', '收集 导出'],
+      commands: ['收集 打卡 <物品名>', '收集 撤销 <物品名>', '收集 进度', '收集 导出'],
     },
   ],
 })

@@ -6,20 +6,15 @@ import settings from '../lib/settings.js'
 import { getAllGuides } from '../model/catalog.js'
 
 registerHelpModule({
-  id: 'guide',
-  title: '开荒与必做',
-  icon: '🧭',
-  priority: 35,
+  id: 'community',
+  title: '星谷社区',
+  icon: '🌌',
+  priority: 40,
   items: [
     {
-      title: '7 天开荒清单',
-      desc: '查看公测第 1~7 天开荒任务与避坑要点',
-      commands: ['开荒', '开荒 第3天'],
-    },
-    {
-      title: '每日必做与提醒',
-      desc: '查看每日必做清单；群管理员可开启/关闭每日定时推送',
-      commands: ['每日必做', '每日提醒'],
+      title: '开荒与每日必做',
+      desc: '查看 7 天开荒任务避坑与每日必做清单',
+      commands: ['开荒 [第N天]', '每日必做', '每日提醒'],
     },
   ],
 })
@@ -89,8 +84,8 @@ export class Guide extends PlanetPlugin {
         {
           enTitle: `DAY ${target.day} GUIDE`,
           title: target.name,
-          subtitle: '来源：布谷工具箱开荒助手结构参照（三测数据，公测可能调整）',
-          sourceLabel: res.meta.sourceName,
+          subtitle: '三测数据整理，公测可能调整',
+          sourceLabel: res.meta.isMock ? 'Mock 演示数据' : '',
           sections: [
             {
               title: '当日核心任务',
@@ -132,7 +127,7 @@ export class Guide extends PlanetPlugin {
         enTitle: '7-DAY ROADMAP',
         title: '星布谷地 7 天开荒总览',
         subtitle: '发送「p开荒 第N天」查看当日明细与避坑要点',
-        sourceLabel: res.meta.sourceName,
+        sourceLabel: res.meta.isMock ? 'Mock 演示数据' : '',
         sections: days.map(d => ({
           title: d.name,
           badge: `Day ${d.day}`,
@@ -167,7 +162,7 @@ export class Guide extends PlanetPlugin {
         enTitle: 'DAILY CHECKLIST',
         title: '星布谷地每日必做清单',
         subtitle: '日常节奏陪伴 · 不漏奖励与高价菜窗口',
-        sourceLabel: res.meta.sourceName,
+        sourceLabel: res.meta.isMock ? 'Mock 演示数据' : '',
         sections: [
           {
             title: '每日推荐待办',

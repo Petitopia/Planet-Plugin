@@ -8,26 +8,15 @@ import { sourceManager } from '../lib/sources/manager.js'
 import { publishTeamPost } from '../model/community.js'
 
 registerHelpModule({
-  id: 'team',
-  title: '组队交友',
-  icon: '🤝',
-  priority: 20,
+  id: 'community',
+  title: '星谷社区',
+  icon: '🌌',
+  priority: 40,
   items: [
     {
-      title: '查看组队列表',
-      desc: '查看最新组队与星空好友列表',
-      commands: ['组队', '交友'],
-    },
-    {
-      title: '发布组队/交友',
-      desc: '发布联机或交友需求（≤100字，需先绑定 UID，含风险词自动入审）',
-      commands: ['组队 发布 <说明>'],
-      needBind: true,
-    },
-    {
-      title: '关闭/删除组队',
-      desc: '发布者关闭自己的组队信息，或管理员删除指定编号记录',
-      commands: ['组队 完成 <编号>', '组队 删除 <编号>'],
+      title: '组队与交友',
+      desc: '查看或发布联机/交友需求（发布需绑定 UID）',
+      commands: ['组队', '交友', '组队 发布 <说明>'],
       needBind: true,
     },
   ],
@@ -70,6 +59,7 @@ export class Team extends PlanetPlugin {
       content,
       actorQq: String(this.e.user_id),
       actorName,
+      planetCode: bind.starCode,
       groupId: this.e.group_id ? String(this.e.group_id) : undefined,
     })
 
@@ -79,7 +69,7 @@ export class Team extends PlanetPlugin {
     }
 
     const buttons = new PlanetButtons(this.e).revoke('撤销该组队', `组队 完成 ${res.post.id}`)
-    const fallback = `${res.message}\n内容：${res.post.content}\n发布人：${res.post.authorName}（UID ${bind.uid}）`
+    const fallback = `${res.message}\n内容：${res.post.content}\n发布人：${res.post.authorName}（UID ${bind.uid}${res.post.planetCode ? ` | 星空码 ${res.post.planetCode}` : ''}）`
 
     return this.replyRender(
       'card/index.html',
@@ -97,6 +87,7 @@ export class Team extends PlanetPlugin {
             rows: [
               { label: '编号', value: res.post.id },
               { label: '发布人', value: `${res.post.authorName}（UID ${bind.uid}）` },
+              ...(res.post.planetCode ? [{ label: '星空码', value: res.post.planetCode }] : []),
               { label: '说明', value: res.post.content },
               { label: '时间', value: formatShortTime(res.post.createdAt) },
             ],
@@ -175,6 +166,7 @@ export class Team extends PlanetPlugin {
           rows: [
             { label: '编号', value: p.id },
             { label: '说明', value: p.content },
+            ...(p.planetCode ? [{ label: '星空码', value: p.planetCode }] : []),
             { label: '发布人', value: `${p.authorName} · ${formatShortTime(p.createdAt)}` },
           ],
         })),

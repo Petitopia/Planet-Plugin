@@ -9,20 +9,15 @@ import { sourceManager } from '../lib/sources/manager.js'
 import { publishInviteCode } from '../model/community.js'
 
 registerHelpModule({
-  id: 'invite',
-  title: '邀请码互助',
-  icon: '🎟️',
-  priority: 30,
+  id: 'community',
+  title: '星谷社区',
+  icon: '🌌',
+  priority: 40,
   items: [
     {
-      title: '获取可用邀请码',
-      desc: '按时间新鲜度与置顶排序返回有效官方链接邀请码',
-      commands: ['邀请码'],
-    },
-    {
-      title: '发布/管理邀请码',
-      desc: '校验格式后上架（仅限官方域名跳转），支持本人下架或管理员置顶',
-      commands: ['邀请码 发布 <shareCode>', '邀请码 下架 <码>', '邀请码 置顶 <码>'],
+      title: '邀请码互助',
+      desc: '获取可用官方链接邀请码，或发布/管理自己的邀请码',
+      commands: ['邀请码', '邀请码 发布 <shareCode>'],
       needBind: true,
     },
   ],
@@ -37,7 +32,7 @@ export class Invite extends PlanetPlugin {
       priority: _.get(settings.getConfig('priority'), 'invite', 70),
       rule: [
         {
-          reg: `${rulePrefix}\\s*邀请码\\s+发布\\s+(\\S+)$`,
+          reg: `${rulePrefix}\\s*邀请码\\s+发布(?:\\s+(\\S+))?$`,
           fnc: 'publish',
         },
         {
@@ -61,8 +56,12 @@ export class Invite extends PlanetPlugin {
     if (!bind) return true
 
     const raw = this.parseMsgPrefix()
-    const match = /^邀请码\s+发布\s+(\S+)$/.exec(raw)
-    const code = match?.[1] || ''
+    const match = /^邀请码\s+发布(?:\s+(\S+))?$/.exec(raw)
+    const code = (match?.[1] || bind.starCode || '').trim()
+    if (!code) {
+      await this.reply('请提供邀请码（例：p邀请码 发布 AB12CD34），或先使用「p绑定星空码 <码>」绑定后免输入发布。')
+      return true
+    }
     const actorName = this.e.sender?.card || this.e.sender?.nickname || bind.nickname || `UID:${bind.uid}`
 
     const res = await publishInviteCode({

@@ -98,7 +98,153 @@ export async function getAllItems(): Promise<Planet.SourceResult<Planet.CodexIte
   )
 }
 
-export const ITEM_CATEGORIES = ['作物', '花卉', '树木', '鱼', '海洋生物', '昆虫', '家具', '礼物', '材料', '料理']
+export const ITEM_CATEGORIES = ['作物', '花卉', '树木', '鱼', '海洋生物', '昆虫', '家具', '礼物', '材料', '料理', '服装']
+export const CREATURE_CATEGORIES = ['鱼', '海洋生物', '昆虫']
+export const CODEX_CATEGORIES = [
+  '物品',
+  '生物',
+  ...ITEM_CATEGORIES,
+  '菜谱',
+  '友邻',
+  '星屿',
+  '花朵杂交',
+]
+
+export interface CodexBadge {
+  text: string
+  type?: 'blue' | 'gold' | 'mint'
+}
+
+export interface CodexDetailRow {
+  label: string
+  value: string
+  full?: boolean
+}
+
+export interface CodexEntry {
+  kind: 'item' | 'recipe' | 'neighbor' | 'island' | 'crossbreed'
+  kindLabel: string
+  name: string
+  aliases?: string[]
+  badges: CodexBadge[]
+  rows: CodexDetailRow[]
+}
+
+function itemToEntry(it: Planet.CodexItem): CodexEntry {
+  const isCreature = CREATURE_CATEGORIES.includes(it.category)
+  return {
+    kind: 'item',
+    kindLabel: isCreature ? `生物 · ${it.category}` : it.category === '服装' ? '服装' : `物品 · ${it.category}`,
+    name: it.name,
+    aliases: it.aliases,
+    badges: [
+      { text: it.category, type: 'blue' },
+      { text: it.quality, type: 'gold' },
+      ...(it.sizeRange ? [{ text: `尺寸 ${it.sizeRange}`, type: 'mint' as const }] : []),
+    ],
+    rows: [
+      { label: '获取地点', value: it.obtain.place },
+      { label: '时段/天气', value: `${it.obtain.time} / ${it.obtain.weather}` },
+      { label: '季节', value: it.obtain.season },
+      { label: '用途', value: it.usage.join('；'), full: true },
+      { label: '留存建议', value: it.sellPriority, full: true },
+    ],
+  }
+}
+
+function recipeToEntry(r: Planet.Recipe): CodexEntry {
+  const slots = r.slots.map(s => `[${s.quality}]${(s.anyOf || [s.type]).join('/')}`).join(' + ')
+  const effs = r.effects.map(e => `${e.name}(${e.tier}): ${e.desc}`).join('；')
+  return {
+    kind: 'recipe',
+    kindLabel: '菜谱',
+    name: r.name,
+    aliases: r.aliases,
+    badges: [
+      { text: r.category, type: 'gold' },
+      { text: `Lv.${r.level}`, type: 'mint' },
+      { text: r.cooker, type: 'blue' },
+      { text: `体力 +${r.stamina}` },
+    ],
+    rows: [
+      { label: '获取/解锁', value: r.unlock, full: true },
+      { label: '食材配方', value: slots, full: true },
+      { label: '增益效果', value: effs, full: true },
+    ],
+  }
+}
+
+function neighborToEntry(n: Planet.NeighborInfo): CodexEntry {
+  const cd = calcBirthdayCountdown(n.birthday).text
+  return {
+    kind: 'neighbor',
+    kindLabel: '友邻',
+    name: n.name,
+    aliases: n.aliases,
+    badges: [
+      { text: n.job, type: 'blue' },
+      { text: `生日 ${n.birthday}`, type: 'gold' },
+      { text: cd, type: 'mint' },
+    ],
+    rows: [
+      { label: '解锁方式', value: n.unlock, full: true },
+      { label: '友邻增益', value: n.buff, full: true },
+      { label: '喜好礼物', value: n.giftLikes.join('、') },
+      { label: '不喜礼物', value: n.giftDislikes.join('、') },
+      { label: '专属委托', value: `${n.commission.desc}（${n.commission.unlockHeart}心解锁/每日${n.commission.dailyLimit}次）`, full: true },
+    ],
+  }
+}
+
+function islandToEntry(i: Planet.IslandInfo): CodexEntry {
+  return {
+    kind: 'island',
+    kindLabel: '星屿',
+    name: i.name,
+    aliases: i.aliases,
+    badges: [
+      { text: `${i.galaxy}星海`, type: 'blue' },
+      { text: `推荐度 ${i.priority}`, type: 'gold' },
+      { text: `耗电 ${i.batteryCost}`, type: 'mint' },
+    ],
+    rows: [
+      { label: '解锁条件', value: i.unlock, full: true },
+      { label: '特产资源', value: i.specialties.join('、'), full: true },
+    ],
+  }
+}
+
+function crossbreedToEntry(c: Planet.CrossbreedRule): CodexEntry {
+  const isFlower = c.ruleType === 'flower'
+  return {
+    kind: 'crossbreed',
+    kindLabel: isFlower ? '花朵杂交' : '作物变异',
+    name: c.name,
+    aliases: c.aliases,
+    badges: [
+      { text: isFlower ? '花朵杂交' : '作物变异', type: 'mint' },
+      { text: c.outputs.join('/'), type: 'gold' },
+    ],
+    rows: [
+      { label: isFlower ? '所需母本' : '适用作物', value: c.inputs.join(' + '), full: true },
+      { label: '目标产出', value: c.outputs.join(' / '), full: true },
+      { label: '地块布局', value: c.layout },
+      { label: '前置条件', value: c.precondition },
+      { label: '概率说明', value: c.probNote, full: true },
+    ],
+  }
+}
+
+const ITEM_CAT_ALIAS: Record<string, string> = {
+  鱼类: '鱼',
+  海洋: '海洋生物',
+  海岸生物: '海洋生物',
+  虫: '昆虫',
+  虫类: '昆虫',
+  菜肴: '料理',
+  服饰: '服装',
+  衣服: '服装',
+}
 
 export async function searchItems(query: string): Promise<{
   isCategory: boolean
@@ -115,28 +261,28 @@ export async function searchItems(query: string): Promise<{
     return { isCategory: true, categoryName: '全部图鉴预览', matches: all.slice(0, 12), suggestions: [], meta: res.meta }
   }
 
-  const catAlias: Record<string, string> = {
-    鱼类: '鱼',
-    海洋: '海洋生物',
-    海岸生物: '海洋生物',
-    虫: '昆虫',
-    菜肴: '料理',
+  if (raw === '生物') {
+    const matches = all.filter(i => CREATURE_CATEGORIES.includes(i.category))
+    return { isCategory: true, categoryName: '生物（鱼/海洋生物/昆虫）', matches, suggestions: [], meta: res.meta }
   }
-  const normalizedCat = catAlias[raw] || raw
+
+  const normalizedCat = ITEM_CAT_ALIAS[raw] || raw
   if (ITEM_CATEGORIES.includes(normalizedCat)) {
     const matches = all.filter(i => i.category === normalizedCat)
     return { isCategory: true, categoryName: normalizedCat, matches, suggestions: [], meta: res.meta }
   }
 
-  // 支持「鱼 草鱼」类别消歧语法
+  // 支持「鱼 草鱼」「生物 草鱼」类别消歧语法
   const parts = raw.split(/\s+/)
-  if (parts.length >= 2 && ITEM_CATEGORIES.includes(catAlias[parts[0]] || parts[0])) {
-    const targetCat = catAlias[parts[0]] || parts[0]
-    const subQuery = parts.slice(1).join(' ')
-    const subPool = all.filter(i => i.category === targetCat)
-    const { exact, fuzzy, topSuggestions } = fuzzySearch(subPool, subQuery, 8)
-    const matches = exact.length ? exact : fuzzy
-    return { isCategory: false, matches, suggestions: topSuggestions, meta: res.meta }
+  if (parts.length >= 2) {
+    const first = ITEM_CAT_ALIAS[parts[0]] || parts[0]
+    if (first === '生物' || ITEM_CATEGORIES.includes(first)) {
+      const subQuery = parts.slice(1).join(' ')
+      const subPool = first === '生物' ? all.filter(i => CREATURE_CATEGORIES.includes(i.category)) : all.filter(i => i.category === first)
+      const { exact, fuzzy, topSuggestions } = fuzzySearch(subPool, subQuery, 8)
+      const matches = exact.length ? exact : fuzzy
+      return { isCategory: false, matches, suggestions: topSuggestions, meta: res.meta }
+    }
   }
 
   const { exact, fuzzy, topSuggestions } = fuzzySearch(all, raw, 8)
@@ -146,6 +292,213 @@ export async function searchItems(query: string): Promise<{
     matches,
     suggestions: matches.length ? [] : topSuggestions,
     meta: res.meta,
+  }
+}
+
+export async function searchUnifiedCodex(query: string): Promise<{
+  isCategory: boolean
+  categoryName?: string
+  entries: CodexEntry[]
+  items: Planet.CodexItem[]
+  suggestions: string[]
+  meta: Planet.SourceMeta
+}> {
+  const raw = (query || '').trim()
+
+  // 1. 空查询 -> 返回总览预览
+  if (!raw) {
+    const itemsRes = await getAllItems()
+    const preview = (itemsRes.data || []).slice(0, 8)
+    return {
+      isCategory: true,
+      categoryName: '星谷图鉴总览',
+      entries: preview.map(itemToEntry),
+      items: preview,
+      suggestions: [],
+      meta: itemsRes.meta,
+    }
+  }
+
+  // 2. 大类浏览（菜谱 / 友邻 / 星屿 / 花朵杂交 / 变异 / 物品 / 生物 / 细分物品类）
+  const domainAliases: Record<string, 'recipe' | 'neighbor' | 'island' | 'crossbreed' | 'mutation' | 'allItems'> = {
+    菜谱: 'recipe',
+    食谱: 'recipe',
+    料理图鉴: 'recipe',
+    友邻: 'neighbor',
+    NPC: 'neighbor',
+    npc: 'neighbor',
+    星屿: 'island',
+    海岛: 'island',
+    杂交: 'crossbreed',
+    花朵杂交: 'crossbreed',
+    花卉杂交: 'crossbreed',
+    变异: 'mutation',
+    作物变异: 'mutation',
+    物品: 'allItems',
+  }
+
+  const parts = raw.split(/\s+/)
+  const firstToken = parts[0]
+  const restQuery = parts.slice(1).join(' ').trim()
+
+  const domainHit = domainAliases[raw] || (parts.length >= 2 ? domainAliases[firstToken] : undefined)
+  if (domainHit) {
+    if (domainHit === 'recipe') {
+      const r = await searchRecipes(restQuery)
+      const list = r.matches.slice(0, 8)
+      return {
+        isCategory: !restQuery,
+        categoryName: restQuery ? undefined : '菜谱',
+        entries: list.map(recipeToEntry),
+        items: [],
+        suggestions: r.suggestions.map(s => `${s.name}(菜谱)`),
+        meta: r.meta,
+      }
+    }
+    if (domainHit === 'neighbor') {
+      const r = await getAllNeighbors()
+      const all = r.data || []
+      if (!restQuery) {
+        return { isCategory: true, categoryName: '友邻', entries: all.map(neighborToEntry), items: [], suggestions: [], meta: r.meta }
+      }
+      const { exact, fuzzy, topSuggestions } = fuzzySearch(all, restQuery, 8)
+      const list = exact.length ? exact : fuzzy
+      return {
+        isCategory: false,
+        entries: list.map(neighborToEntry),
+        items: [],
+        suggestions: topSuggestions.map(s => `${s.name}(友邻)`),
+        meta: r.meta,
+      }
+    }
+    if (domainHit === 'island') {
+      const r = await getAllIslands()
+      const all = r.data || []
+      if (!restQuery) {
+        return { isCategory: true, categoryName: '星屿', entries: all.map(islandToEntry), items: [], suggestions: [], meta: r.meta }
+      }
+      const { exact, fuzzy, topSuggestions } = fuzzySearch(all, restQuery, 8)
+      const list = exact.length ? exact : fuzzy
+      return {
+        isCategory: false,
+        entries: list.map(islandToEntry),
+        items: [],
+        suggestions: topSuggestions.map(s => `${s.name}(星屿)`),
+        meta: r.meta,
+      }
+    }
+    if (domainHit === 'crossbreed' || domainHit === 'mutation') {
+      const r = await getAllCrossbreed()
+      const targetType = domainHit === 'mutation' ? 'mutation' : 'flower'
+      const pool = (r.data || []).filter(c => c.ruleType === targetType)
+      if (!restQuery) {
+        return {
+          isCategory: true,
+          categoryName: domainHit === 'mutation' ? '作物变异' : '花朵杂交',
+          entries: pool.map(crossbreedToEntry),
+          items: [],
+          suggestions: [],
+          meta: r.meta,
+        }
+      }
+      const qLower = resolveAlias(restQuery).toLowerCase()
+      const list = pool.filter(c =>
+        `${c.name} ${c.aliases.join(' ')} ${c.inputs.join(' ')} ${c.outputs.join(' ')}`.toLowerCase().includes(qLower)
+      )
+      return {
+        isCategory: false,
+        entries: list.map(crossbreedToEntry),
+        items: [],
+        suggestions: pool.slice(0, 3).map(s => `${s.name}(杂交)`),
+        meta: r.meta,
+      }
+    }
+    if (domainHit === 'allItems') {
+      const itemRes = await searchItems(restQuery)
+      return {
+        isCategory: !restQuery,
+        categoryName: restQuery ? undefined : '物品',
+        entries: itemRes.matches.map(itemToEntry),
+        items: itemRes.matches,
+        suggestions: itemRes.suggestions.map(s => `${s.name}(${s.category})`),
+        meta: itemRes.meta,
+      }
+    }
+  }
+
+  // 3. 物品/生物/服装 类别浏览或类别消歧（如「鱼」「生物」「服装」「鱼 草鱼」）
+  const firstCat = ITEM_CAT_ALIAS[firstToken] || firstToken
+  if (raw === '生物' || ITEM_CATEGORIES.includes(ITEM_CAT_ALIAS[raw] || raw) || (parts.length >= 2 && (firstCat === '生物' || ITEM_CATEGORIES.includes(firstCat)))) {
+    const itemRes = await searchItems(raw)
+    return {
+      isCategory: itemRes.isCategory,
+      categoryName: itemRes.categoryName,
+      entries: itemRes.matches.map(itemToEntry),
+      items: itemRes.matches,
+      suggestions: itemRes.suggestions.map(s => `${s.name}(${s.category})`),
+      meta: itemRes.meta,
+    }
+  }
+
+  // 4. 跨全图鉴统一检索「p图鉴 <名称>」
+  const [itemsRes, recipesRes, neighborsRes, islandsRes, crossRes] = await Promise.all([
+    getAllItems(),
+    getAllRecipes(),
+    getAllNeighbors(),
+    getAllIslands(),
+    getAllCrossbreed(),
+  ])
+
+  const exactEntries: CodexEntry[] = []
+  const fuzzyEntries: CodexEntry[] = []
+  const matchedItems: Planet.CodexItem[] = []
+
+  const itemHit = fuzzySearch(itemsRes.data || [], raw, 6)
+  for (const it of itemHit.exact) {
+    exactEntries.push(itemToEntry(it))
+    matchedItems.push(it)
+  }
+  for (const it of itemHit.fuzzy) {
+    fuzzyEntries.push(itemToEntry(it))
+    matchedItems.push(it)
+  }
+
+  const recipeHit = fuzzySearch(recipesRes.data || [], raw, 4)
+  for (const r of recipeHit.exact) exactEntries.push(recipeToEntry(r))
+  for (const r of recipeHit.fuzzy) fuzzyEntries.push(recipeToEntry(r))
+
+  const neighborHit = fuzzySearch(neighborsRes.data || [], raw, 4)
+  for (const n of neighborHit.exact) exactEntries.push(neighborToEntry(n))
+  for (const n of neighborHit.fuzzy) fuzzyEntries.push(neighborToEntry(n))
+
+  const islandHit = fuzzySearch(islandsRes.data || [], raw, 4)
+  for (const i of islandHit.exact) exactEntries.push(islandToEntry(i))
+  for (const i of islandHit.fuzzy) fuzzyEntries.push(islandToEntry(i))
+
+  const qLower = resolveAlias(raw).toLowerCase()
+  for (const c of crossRes.data || []) {
+    const exactOutOrName =
+      c.name.toLowerCase() === qLower ||
+      c.aliases.some(a => a.toLowerCase() === qLower) ||
+      c.outputs.some(o => o.toLowerCase() === qLower)
+    const fuzzyCross = `${c.name} ${c.aliases.join(' ')} ${c.inputs.join(' ')} ${c.outputs.join(' ')}`.toLowerCase().includes(qLower)
+    if (exactOutOrName) exactEntries.push(crossbreedToEntry(c))
+    else if (fuzzyCross) fuzzyEntries.push(crossbreedToEntry(c))
+  }
+
+  const combined = exactEntries.length ? [...exactEntries, ...fuzzyEntries] : fuzzyEntries
+  const suggestions = [
+    ...itemHit.topSuggestions.slice(0, 2).map(s => `${s.name}(${s.category})`),
+    ...recipeHit.topSuggestions.slice(0, 1).map(s => `${s.name}(菜谱)`),
+    ...neighborHit.topSuggestions.slice(0, 1).map(s => `${s.name}(友邻)`),
+  ]
+
+  return {
+    isCategory: false,
+    entries: combined,
+    items: matchedItems,
+    suggestions: combined.length ? [] : suggestions,
+    meta: itemsRes.meta,
   }
 }
 
