@@ -22,11 +22,18 @@ export async function queryVegPrices(cropQuery) {
     const sortedItems = [...res.data.items].sort((a, b) => b.changePct - a.changePct);
     const round = { ...res.data, items: sortedItems };
     let focusCrop;
+    let cropRanking;
     if (cropQuery?.trim()) {
         const canonical = resolveAlias(cropQuery).toLowerCase();
-        focusCrop = sortedItems.find(i => i.crop.toLowerCase() === canonical || i.crop.toLowerCase().includes(canonical));
+        const matched = sortedItems
+            .filter(i => i.crop.toLowerCase() === canonical || i.crop.toLowerCase().includes(canonical))
+            .sort((a, b) => b.price - a.price);
+        focusCrop = matched[0];
+        if (focusCrop) {
+            cropRanking = matched.length > 1 ? matched : [...sortedItems].sort((a, b) => b.price - a.price);
+        }
     }
-    return { round, focusCrop, meta: res.meta };
+    return { round, focusCrop, cropRanking, meta: res.meta };
 }
 export async function publishTeamPost(params) {
     const text = params.content.trim();
@@ -170,8 +177,9 @@ export async function publishTrade(params) {
 }
 export async function submitGiantRanking(params) {
     if (!Number.isFinite(params.sizeCm) || params.sizeCm <= 0) {
-        return { ok: false, message: '请输入有效的尺寸数值（单位：厘米），例：p排行 提交 草鱼 72.0' };
+        return { ok: false, message: '请输入有效的尺寸数值（单位：厘米），例：p排行 提交 草鱼 72.0 3' };
     }
+    const catchCount = Math.max(1, Math.round(params.catchCount || 1));
     const itemsRes = await getAllItems();
     const pool = (itemsRes.data || []).filter(i => i.category === '鱼' || i.category === '海洋生物');
     const canonical = resolveAlias(params.rawSpecies);
@@ -190,6 +198,8 @@ export async function submitGiantRanking(params) {
         species: matched.name,
         category: matched.category === '鱼' ? '鱼类' : '海岸生物',
         sizeCm: Number(params.sizeCm.toFixed(2)),
+        catchCount,
+        imageUrl: params.imageUrl,
         playerName: params.actorName,
         playerQq: params.actorQq,
         status: outOfRange ? 'pending_review' : 'approved',
@@ -204,7 +214,7 @@ export async function submitGiantRanking(params) {
         domain: 'ranking',
         actorQq: params.actorQq,
         groupId: params.groupId,
-        detail: `${entry.species}:${entry.sizeCm}cm (${entry.status})`,
+        detail: `${entry.species}:${entry.sizeCm}cm x${catchCount} (${entry.status})`,
     });
     if (outOfRange) {
         return {
@@ -216,7 +226,7 @@ export async function submitGiantRanking(params) {
     return {
         ok: true,
         entry: res.data,
-        message: `记录已提交：${res.data.species} ${res.data.sizeCm} cm（同玩家同物种自动保留最大值）`,
+        message: `记录已提交：${res.data.species} ${res.data.sizeCm} cm（捕获 ${res.data.catchCount ?? catchCount} 次，同玩家同物种自动保留最大值）`,
     };
 }
 export function getCollectProgress(qq) {

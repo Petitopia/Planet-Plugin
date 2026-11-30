@@ -32,11 +32,32 @@ export class PlanetPlugin extends plugin {
     }
     async requireBind() {
         const bind = this.getBindInfo();
-        if (!bind) {
-            await this.reply('发布/提交类功能需先绑定游戏 UID，请发送：p绑定 <7位UID>（例：p绑定 1000001）');
+        if (!bind || !bind.uid) {
+            await this.reply('发布/提交类功能需先绑定游戏 UID，请发送：p绑定 <UID>（例：p绑定 1000001）');
             return null;
         }
         return bind;
+    }
+    extractImages() {
+        const urls = [];
+        if (Array.isArray(this.e?.img)) {
+            for (const item of this.e.img) {
+                if (typeof item === 'string' && item.trim()) {
+                    urls.push(item.trim());
+                }
+            }
+        }
+        if (Array.isArray(this.e?.message)) {
+            for (const seg of this.e.message) {
+                if (seg && typeof seg === 'object' && seg.type === 'image') {
+                    const val = seg.url || seg.file;
+                    if (typeof val === 'string' && val.trim() && !urls.includes(val.trim())) {
+                        urls.push(val.trim());
+                    }
+                }
+            }
+        }
+        return urls;
     }
     isGroupAdminOrMaster() {
         if (this.e?.isMaster)

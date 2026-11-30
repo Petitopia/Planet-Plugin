@@ -61,6 +61,8 @@ export function createMockEvent(overrides = {}) {
     isGuild: overrides.isGuild ?? false,
     isMaster: overrides.isMaster ?? false,
     at: overrides.at,
+    img: overrides.img,
+    message: overrides.message,
     sender: {
       user_id: overrides.user_id ?? 900001,
       nickname: overrides.nickname ?? '测试旅人',

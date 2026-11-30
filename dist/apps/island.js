@@ -7,7 +7,7 @@ import { getAllIslands, planIslandRoute } from '../model/catalog.js';
 import { fuzzySearch } from '../utils/fuzzy.js';
 registerHelpModule({
     id: 'island',
-    title: '星屿与星海旅行',
+    title: '星屿与特产反查',
     icon: '🪐',
     priority: 55,
     items: [
@@ -17,9 +17,9 @@ registerHelpModule({
             commands: ['星屿', '星屿 <名字>'],
         },
         {
-            title: '材料航线规划',
-            desc: '输入多种目标材料，智能规划需要前往的星屿组合',
-            commands: ['星屿 规划 <材料1> <材料2>'],
+            title: '特产反查星屿',
+            desc: '输入一种或多种特产/材料名，反查产出对应特产的星屿及耗电参考',
+            commands: ['星屿 特产 <材料1> [材料2]', '星屿 反查 <材料>'],
         },
     ],
 });
@@ -27,13 +27,13 @@ export class Island extends PlanetPlugin {
     constructor() {
         super({
             name: '[Planet-Plugin]Island',
-            dsc: '星布谷地星屿特产与星海旅行规划',
+            dsc: '星布谷地星屿特产与特产反查',
             event: 'message',
             priority: _.get(settings.getConfig('priority'), 'island', 70),
             rule: [
                 {
-                    reg: `${rulePrefix}\\s*星屿\\s+规划\\s+(.+)$`,
-                    fnc: 'planRoute',
+                    reg: `${rulePrefix}\\s*星屿\\s+(?:特产|反查|规划)\\s+(.+)$`,
+                    fnc: 'findBySpecialty',
                 },
                 {
                     reg: `${rulePrefix}\\s*星屿(?:\\s+(.+))?$`,
@@ -42,36 +42,38 @@ export class Island extends PlanetPlugin {
             ],
         });
     }
-    async planRoute() {
+    async findBySpecialty() {
         const raw = this.parseMsgPrefix();
-        const match = /^星屿\s+规划\s+(.+)$/.exec(raw);
+        const match = /^星屿\s+(?:特产|反查|规划)\s+(.+)$/.exec(raw);
         const mats = (match?.[1] || '')
             .split(/[\s,，、]+/)
             .map(s => s.trim())
             .filter(Boolean);
         if (!mats.length) {
-            await this.reply('请提供至少 1 个目标材料名，例：p星屿 规划 竹笋 银杏木');
+            await this.reply('请提供至少 1 个目标特产/材料名，例：p星屿 特产 竹笋 银杏木');
             return true;
         }
         const { plan, uniqueIslands, meta } = await planIslandRoute(mats);
         const fallback = [
-            `【星海旅行材料规划】目标：${mats.join('、')}`,
+            `【特产反查星屿】目标：${mats.join('、')}`,
             ...plan.map(p => p.islands.length
                 ? `▸ ${p.material} → ${p.islands.map(i => `${i.name}(${i.galaxy}/${i.batteryCost})`).join('、')}`
                 : `▸ ${p.material} → 暂未在星屿特产表命中（可能为主岛采集或未收录）`),
             uniqueIslands.length
-                ? `\n推荐登岛汇总：${uniqueIslands.map(i => i.name).join(' → ')}`
+                ? `\n可采集星屿汇总：${uniqueIslands.map(i => i.name).join('、')}`
                 : '',
-        ].filter(Boolean).join('\n');
+        ]
+            .filter(Boolean)
+            .join('\n');
         return this.replyRender('card/index.html', {
-            enTitle: 'ROUTE PLANNER',
-            title: '星海材料航线规划',
-            subtitle: `目标材料：${mats.join(' / ')}`,
+            enTitle: 'SPECIALTY LOOKUP',
+            title: '特产反查星屿',
+            subtitle: `目标特产：${mats.join(' / ')}`,
             sourceLabel: meta.sourceName,
             sections: [
                 {
-                    title: '材料对应星屿',
-                    badge: '规划',
+                    title: '特产对应星屿',
+                    badge: '反查',
                     badgeType: 'mint',
                     rows: plan.map(p => ({
                         label: p.material,
@@ -83,11 +85,11 @@ export class Island extends PlanetPlugin {
                 ...(uniqueIslands.length
                     ? [
                         {
-                            title: '建议顺路航线',
-                            badge: `${uniqueIslands.length} 站`,
+                            title: '可采集星屿汇总',
+                            badge: `${uniqueIslands.length} 处`,
                             badgeType: 'gold',
-                            rows: uniqueIslands.map((isl, idx) => ({
-                                label: `第 ${idx + 1} 站 · ${isl.name}`,
+                            rows: uniqueIslands.map(isl => ({
+                                label: `${isl.name}（${isl.galaxy}星海）`,
                                 value: `特产：${isl.specialties.join('、')} | 耗电：${isl.batteryCost}`,
                             })),
                         },
@@ -107,8 +109,15 @@ export class Island extends PlanetPlugin {
             const { exact, fuzzy, topSuggestions } = fuzzySearch(all, query, 5);
             list = exact.length ? exact : fuzzy;
             if (!list.length) {
-                await this.reply(`未找到星屿「${query}」。已有星屿：${topSuggestions.map(s => s.name).join('、')}`);
-                return true;
+                const { plan } = await planIslandRoute([query]);
+                const hitIslands = plan[0]?.islands || [];
+                if (hitIslands.length) {
+                    list = hitIslands;
+                }
+                else {
+                    await this.reply(`未找到星屿或特产「${query}」。已有星屿：${topSuggestions.map(s => s.name).join('、')}`);
+                    return true;
+                }
             }
         }
         const fallback = [
@@ -118,7 +127,7 @@ export class Island extends PlanetPlugin {
         return this.replyRender('card/index.html', {
             enTitle: 'STARSEA ISLANDS',
             title: query ? `星屿详情 · ${list[0].name}` : '星海旅行星屿特产总览',
-            subtitle: '发送「p星屿 规划 竹笋 龙血木」获取多材料合集路线',
+            subtitle: '发送「p星屿 特产 竹笋 龙血木」按特产反查对应星屿',
             sourceLabel: res.meta.sourceName,
             sections: list.map(i => ({
                 title: `${i.name}（${i.galaxy}星海）`,

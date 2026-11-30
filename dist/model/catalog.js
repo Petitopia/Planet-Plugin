@@ -1,7 +1,7 @@
 import { sourceManager } from '../lib/sources/manager.js';
 import { fuzzySearch, resolveAlias } from '../utils/fuzzy.js';
 const COOKERS = ['煮锅', '榨汁机', '烤箱'];
-const EFFECTS = ['钓鱼之力', '快速翻土', '大力敲伐', '大力播洒', '轻盈潜行'];
+export const RECIPE_EFFECTS = ['钓鱼之力', '快速翻土', '大力敲伐', '大力播洒', '轻盈潜行'];
 export async function getAllRecipes() {
     return sourceManager.queryMerged('recipes', adapter => adapter.getRecipes?.({}), r => r.name);
 }
@@ -22,8 +22,15 @@ export async function searchRecipes(query) {
             meta: res.meta,
         };
     }
-    if (raw.startsWith('效果 ') || raw.startsWith('效果:') || EFFECTS.some(e => raw.includes(e))) {
-        const eff = raw.replace(/^效果[\s:]+/, '').trim().toLowerCase();
+    if (raw.startsWith('效果 ') || raw.startsWith('效果:') || RECIPE_EFFECTS.some(e => raw.includes(e))) {
+        let effRaw = raw.replace(/^效果[\s:]+/, '').trim();
+        if (/^[1-9]\d*$/.test(effRaw)) {
+            const idx = Number(effRaw) - 1;
+            if (RECIPE_EFFECTS[idx]) {
+                effRaw = RECIPE_EFFECTS[idx];
+            }
+        }
+        const eff = effRaw.toLowerCase();
         const matches = all.filter(r => r.effects.some(e => e.name.toLowerCase().includes(eff) || e.desc.toLowerCase().includes(eff)));
         return {
             mode: 'effect',

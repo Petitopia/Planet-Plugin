@@ -12,9 +12,9 @@ registerHelpModule({
     priority: 70,
     items: [
         {
-            title: '花卉杂交计算',
-            desc: '查询双花杂交组合产出、地块布局与前置条件（概率仅做定性描述）',
-            commands: ['杂交', '杂交 <花A> <花B>'],
+            title: '花朵杂交反查',
+            desc: '输入目标花朵/色系（如金边大丽花、金色花、月相玫瑰），反查需要哪些母本杂交得出（亦支持双母本正查）',
+            commands: ['杂交', '杂交 <目标花名>', '杂交 <花A> <花B>'],
         },
         {
             title: '作物变异指南',
@@ -44,7 +44,7 @@ export class Crossbreed extends PlanetPlugin {
     }
     async queryCrossbreed() {
         const raw = this.parseMsgPrefix();
-        const q = raw.replace(/^杂交\s*/, '').trim();
+        const q = raw.replace(/^杂交(?:\s+反查)?\s*/, '').trim();
         const terms = q
             .split(/[\s+,，、]+/)
             .map(t => resolveAlias(t).toLowerCase())
@@ -52,7 +52,22 @@ export class Crossbreed extends PlanetPlugin {
         const res = await getAllCrossbreed();
         const flowers = (res.data || []).filter(r => r.ruleType === 'flower');
         let matched = flowers;
-        if (terms.length > 0) {
+        let isReverse = false;
+        if (terms.length === 1) {
+            const t = terms[0];
+            const reverseHits = flowers.filter(rule => {
+                const outHay = `${rule.outputs.join(' ')} ${rule.name} ${rule.aliases.join(' ')}`.toLowerCase();
+                return outHay.includes(t);
+            });
+            if (reverseHits.length > 0) {
+                matched = reverseHits;
+                isReverse = true;
+            }
+            else {
+                matched = flowers.filter(rule => rule.inputs.some(inp => inp.toLowerCase().includes(t)));
+            }
+        }
+        else if (terms.length > 1) {
             matched = flowers.filter(rule => {
                 const hay = `${rule.name} ${rule.aliases.join(' ')} ${rule.inputs.join(' ')} ${rule.outputs.join(' ')}`.toLowerCase();
                 return terms.every(t => hay.includes(t));
@@ -65,29 +80,37 @@ export class Crossbreed extends PlanetPlugin {
             }
         }
         if (!matched.length) {
-            await this.reply(`未找到包含「${q}」的花卉杂交组合。当前已收录：${flowers.map(f => f.name).join('、')}`);
+            await this.reply(`未找到与「${q}」相关的花卉杂交配方。当前已收录：${flowers.map(f => `${f.name}(产出:${f.outputs.join('/')})`).join('、')}`);
             return true;
         }
         const fallback = [
-            '【星布谷地花卉杂交参考】',
-            ...matched.map(m => `▸ ${m.name}\n  母本：${m.inputs.join(' + ')}\n  可能产出：${m.outputs.join(' / ')}\n  布局：${m.layout}\n  前置：${m.precondition}\n  说明：${m.probNote}`),
+            isReverse ? `【花朵杂交反查 · ${q}】` : '【星布谷地花卉杂交参考】',
+            ...matched.map(m => `▸ ${m.name}\n  目标产出：${m.outputs.join(' / ')}\n  所需母本：${m.inputs.join(' + ')}\n  布局：${m.layout}\n  前置：${m.precondition}\n  说明：${m.probNote}`),
         ].join('\n');
         return this.replyRender('card/index.html', {
             enTitle: 'FLOWER CROSSBREED',
-            title: q ? `花卉杂交 · ${q}` : '花卉杂交规则总览',
-            subtitle: '三测花卉杂交汇总 · 概率仅给定性说明，不编造百分比',
+            title: q ? (isReverse ? `花朵杂交反查 · ${q}` : `花卉杂交 · ${q}`) : '花卉杂交规则总览',
+            subtitle: '支持输入目标花名反查母本配方（如 p杂交 金色花），也支持双母本正查',
             sourceLabel: res.meta.sourceName,
             sections: matched.map(m => ({
                 title: m.name,
-                badge: '杂交',
-                badgeType: 'mint',
-                rows: [
-                    { label: '投入母本', value: m.inputs.join(' + ') },
-                    { label: '可能产出', value: m.outputs.join(' / ') },
-                    { label: '地块布局', value: m.layout },
-                    { label: '前置条件', value: m.precondition },
-                    { label: '概率说明', value: m.probNote },
-                ],
+                badge: isReverse ? '反查' : '杂交',
+                badgeType: isReverse ? 'gold' : 'mint',
+                rows: isReverse
+                    ? [
+                        { label: '目标产出', value: m.outputs.join(' / ') },
+                        { label: '所需母本', value: m.inputs.join(' + ') },
+                        { label: '地块布局', value: m.layout },
+                        { label: '前置条件', value: m.precondition },
+                        { label: '概率说明', value: m.probNote },
+                    ]
+                    : [
+                        { label: '投入母本', value: m.inputs.join(' + ') },
+                        { label: '可能产出', value: m.outputs.join(' / ') },
+                        { label: '地块布局', value: m.layout },
+                        { label: '前置条件', value: m.precondition },
+                        { label: '概率说明', value: m.probNote },
+                    ],
             })),
         }, fallback);
     }

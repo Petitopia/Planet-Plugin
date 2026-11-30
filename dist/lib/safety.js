@@ -75,4 +75,15 @@ export function validateShareCode(code) {
     }
     return { ok: true, normalized };
 }
+export function validateStarCode(code) {
+    const normalized = (code || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{4,24}$/.test(normalized)) {
+        return {
+            ok: false,
+            normalized,
+            reason: '星空码格式无效：仅支持大写字母和数字（例：AB12CD34）',
+        };
+    }
+    return { ok: true, normalized };
+}
 //# sourceMappingURL=safety.js.map

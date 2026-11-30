@@ -7,7 +7,7 @@
 {{block 'main'}}
 <% include(sys.header, {
   en: 'VEGGIE MARKET',
-  cn: '今日蔬菜股市行情',
+  cn: '今日菜价行情',
   subtitle: round.roundLabel + ' ｜ 距离下一轮刷新约 ' + round.countdownText,
   sourceLabel: sourceLabel,
   isMock: isMock
@@ -34,14 +34,26 @@
   {{/each}}
 </div>
 
-{{if focusCrop && focusCrop.history}}
+{{if focusCrop && cropRanking && cropRanking.length}}
 <div class="glass-panel history-box">
-  <div class="section-title">{{focusCrop.crop}} 近期轮次走势简表</div>
-  <div class="history-bars">
-    {{each focusCrop.history val idx}}
-    <div class="bar-item">
-      <div class="bar-val">¥{{val}}</div>
-      <div class="bar-label">第{{idx + 1}}轮</div>
+  <div class="section-title">{{focusCrop.crop}} · 单种菜价排行</div>
+  <div class="veg-table" style="margin-top: 8px; margin-bottom: 0;">
+    <div class="veg-head">
+      <span>排名</span>
+      <span>作物</span>
+      <span>当前报价</span>
+      <span>涨跌幅</span>
+      <span>上报人</span>
+    </div>
+    {{each cropRanking row idx}}
+    <div class="veg-row">
+      <span class="crop-name">#{{idx + 1}}</span>
+      <span class="crop-name">{{row.crop}}</span>
+      <span class="crop-price">¥{{row.price}}</span>
+      <span class="crop-chg {{row.trend === 'up' ? 'up' : row.trend === 'down' ? 'down' : 'flat'}}">
+        {{row.changePct > 0 ? '+' : ''}}{{row.changePct}}%
+      </span>
+      <span class="crop-rep">{{row.reporter || '社区玩家'}}</span>
     </div>
     {{/each}}
   </div>

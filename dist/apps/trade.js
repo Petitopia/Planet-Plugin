@@ -19,8 +19,8 @@ registerHelpModule({
         },
         {
             title: '发布寄售/求购',
-            desc: '校验物品库命中后上架（支持别名匹配，附交易合规提示）',
-            commands: ['寄售 发布 <物品名> <数量> [备注]', '求购 发布 <物品名> [价格参考]'],
+            desc: '校验物品库命中后上架（寄售无需备注；求购可填写星空码或 UID 方便联系）',
+            commands: ['寄售 发布 <物品名> [数量]', '求购 发布 <物品名> [数量] [星空码/UID]'],
             needBind: true,
         },
         {
@@ -66,18 +66,19 @@ export class Trade extends PlanetPlugin {
         const rawItemName = parts[0] || '';
         let quantity = 1;
         let restStart = 1;
-        if (parts[1] && /^\d+$/.test(parts[1])) {
+        if (parts[1] && /^\d{1,4}$/.test(parts[1])) {
             quantity = Number(parts[1]);
             restStart = 2;
         }
-        const extra = parts.slice(restStart).join(' ');
+        const extra = parts.slice(restStart).join(' ').trim();
         const actorName = this.e.sender?.card || this.e.sender?.nickname || bind.nickname || `UID:${bind.uid}`;
+        const contactCode = type === 'wanted' ? extra || bind.starCode || `UID ${bind.uid}` : undefined;
         const res = await publishTrade({
             type,
             rawItemName,
             quantity,
-            priceRef: type === 'wanted' ? extra || '面议/互换' : undefined,
-            note: type === 'consignment' ? extra : undefined,
+            priceRef: contactCode,
+            note: undefined,
             actorQq: String(this.e.user_id),
             actorName,
             groupId: this.e.group_id ? String(this.e.group_id) : undefined,
@@ -87,7 +88,7 @@ export class Trade extends PlanetPlugin {
             return true;
         }
         const buttons = new PlanetButtons(this.e).revoke(`撤销${kindZh}`, `${kindZh} 完成 ${res.trade.id}`);
-        const fallback = `${res.message}\n物品：${res.trade.itemName} x${res.trade.quantity}\n${TRADE_COMPLIANCE_TIP}`;
+        const fallback = `${res.message}\n物品：${res.trade.itemName} x${res.trade.quantity}${res.trade.priceRef ? `\n星空码/UID：${res.trade.priceRef}` : ''}\n${TRADE_COMPLIANCE_TIP}`;
         return this.replyRender('card/index.html', {
             enTitle: 'MARKET BOARD',
             title: `${kindZh}信息已提交`,
@@ -101,8 +102,7 @@ export class Trade extends PlanetPlugin {
                     rows: [
                         { label: '编号', value: res.trade.id },
                         { label: '物品', value: `${res.trade.itemName} × ${res.trade.quantity}` },
-                        ...(res.trade.priceRef ? [{ label: '参考报价', value: res.trade.priceRef }] : []),
-                        ...(res.trade.note ? [{ label: '备注', value: res.trade.note }] : []),
+                        ...(res.trade.priceRef ? [{ label: '星空码/UID', value: res.trade.priceRef }] : []),
                         { label: '发布人', value: `${res.trade.authorName}（UID ${bind.uid}）` },
                     ],
                 },
@@ -137,7 +137,7 @@ export class Trade extends PlanetPlugin {
         const slice = open.slice(0, 6);
         const fallback = [
             `【星谷${label}市场】（来源：${res.meta.sourceName}${res.meta.isMock ? ' · Mock' : ''}）`,
-            ...slice.map(t => `▸ [${t.id}] ${t.itemName} x${t.quantity}${t.priceRef ? ` | 参考：${t.priceRef}` : ''}${t.note ? ` | ${t.note}` : ''}（${t.authorName} · ${formatShortTime(t.createdAt)}）`),
+            ...slice.map(t => `▸ [${t.id}] ${t.itemName} x${t.quantity}${t.priceRef ? ` | 星空码/UID：${t.priceRef}` : ''}（${t.authorName} · ${formatShortTime(t.createdAt)}）`),
             `\n${TRADE_COMPLIANCE_TIP}`,
         ].join('\n');
         return this.replyRender('card/index.html', {
@@ -152,8 +152,7 @@ export class Trade extends PlanetPlugin {
                 badgeType: type === 'wanted' ? 'gold' : 'mint',
                 rows: [
                     { label: '编号', value: t.id },
-                    ...(t.priceRef ? [{ label: '参考价', value: t.priceRef }] : []),
-                    ...(t.note ? [{ label: '备注', value: t.note }] : []),
+                    ...(t.priceRef ? [{ label: type === 'wanted' ? '星空码/UID' : '参考信息', value: t.priceRef }] : []),
                     { label: '发布人', value: `${t.authorName} · ${formatShortTime(t.createdAt)}` },
                 ],
             })),

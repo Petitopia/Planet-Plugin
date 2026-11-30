@@ -18,8 +18,8 @@ registerHelpModule({
         },
         {
             title: '分享我的星球编号',
-            desc: '提交谷地工坊图纸编号与说明（未核验接口时标注「玩家自述，未核验」）',
-            commands: ['星球 分享 <编号> [说明]'],
+            desc: '提交谷地工坊图纸编号、说明并附带星球预览图（未核验接口时标注「玩家自述，未核验」）',
+            commands: ['星球 分享 <编号> [说明]（附图片）'],
             needBind: true,
         },
     ],
@@ -47,6 +47,11 @@ export class Planet extends PlanetPlugin {
         const bind = await this.requireBind();
         if (!bind)
             return true;
+        const images = this.extractImages();
+        if (!images.length) {
+            await this.reply('分享星球需附带星球预览图片！请发送图片并附带指令：p星球 分享 <编号> [说明]');
+            return true;
+        }
         const raw = this.parseMsgPrefix();
         const match = /^星球\s+分享\s+([A-Za-z0-9_-]+)(?:\s+(.+))?$/.exec(raw);
         const code = (match?.[1] || '').trim();
@@ -65,6 +70,7 @@ export class Planet extends PlanetPlugin {
             code,
             title: `谷地工坊-${code}`,
             description: desc,
+            imageUrl: images[0],
             authorQq: String(this.e.user_id),
             authorName: this.e.sender?.card || this.e.sender?.nickname || bind.nickname || `UID:${bind.uid}`,
             verifiedWithWorkshop: false,
@@ -76,7 +82,7 @@ export class Planet extends PlanetPlugin {
             await this.reply(`分享失败：${res.error || '请稍后重试'}`);
             return true;
         }
-        await this.reply(`星球编号 ${res.data.code} 分享成功！（玩家自述，未核验）\n谷地工坊直达：${res.data.workshopUrl}`);
+        await this.reply(`星球编号 ${res.data.code} 分享成功！（玩家自述，未核验，已附预览图）\n谷地工坊直达：${res.data.workshopUrl}`);
         return true;
     }
     async queryPlanet() {
@@ -111,6 +117,7 @@ export class Planet extends PlanetPlugin {
                 rows: [
                     { label: '工坊编号', value: p.code },
                     { label: '图纸说明', value: p.description || '无' },
+                    ...(p.imageUrl ? [{ label: '预览图', value: '已附带' }] : []),
                     { label: '分享人', value: `${p.authorName} · ${formatShortTime(p.createdAt)}` },
                     { label: '谷地工坊', value: p.workshopUrl },
                 ],

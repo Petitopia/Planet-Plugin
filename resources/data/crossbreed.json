@@ -17,7 +17,7 @@
   {
     "id": "cb-002",
     "name": "大丽花杂交（暖霞系）",
-    "aliases": ["大丽花", "Dahlia"],
+    "aliases": ["大丽花", "Dahlia", "金色花", "金色"],
     "category": "花卉杂交",
     "ruleType": "flower",
     "inputs": ["红大丽花", "黄大丽花"],
