@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本仓库（**Petit-Plugin**，Yunzai 云崽「星布谷地」Bot 插件）参考 **ZZZ-Plugin** 的工程架构与开发规范进行搭建。
+本仓库（**Planet-Plugin**，Yunzai 云崽「星布谷地」Bot 插件）参考 **ZZZ-Plugin** 的工程架构与开发规范进行搭建。
 
 ---
 
@@ -50,7 +50,7 @@ Plugin-Root/
 
 ---
 
-## 2. Petit-Plugin 当前状态与开发约定
+## 2. Planet-Plugin 当前状态与开发约定
 
 ### 2.1 当前进度
 - 已完成基于 ZZZ-Plugin 架构的基础工程搭建（TypeScript + ESLint + `build.js` + GitHub Actions 自动构建同步）。

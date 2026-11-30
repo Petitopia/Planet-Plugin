@@ -1,19 +1,20 @@
 {
-  "name": "petit-plugin",
+  "name": "planet-plugin",
   "type": "module",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Yunzai云崽 星布谷地 Bot 插件",
   "main": "index.js",
   "keywords": [],
   "author": "Petitopia",
   "scripts": {
-    "build": "node build.js",
+    "build": "sass resources:resources --update --no-error-css && node build.js",
     "build:src": "node build.js --only-src",
     "build:css": "sass resources:resources --update --no-error-css",
     "watch": "nodemon -w src -e js,ts --exec pnpm run build",
     "watch:src": "nodemon -w src -e js,ts --exec pnpm run build:src",
     "watch:css": "sass resources:resources --watch --no-error-css",
     "check": "tsc --noEmit",
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
     "lint": "eslint --no-error-on-unmatched-pattern \"src/**/*.ts\" \"src/**/*.js\"",
     "lint:fix": "eslint --no-error-on-unmatched-pattern \"src/**/*.ts\" \"src/**/*.js\" --fix"
   },

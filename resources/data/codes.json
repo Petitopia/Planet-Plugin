@@ -1,0 +1,30 @@
+[
+  {
+    "id": "code-001",
+    "name": "公测预约里程碑与前瞻公示码",
+    "aliases": ["公测兑换码"],
+    "category": "兑换码",
+    "code": "PETIT1204",
+    "origin": "《星布谷地》官方定档公告（公示期至 2027-01-03）",
+    "validUntil": "2027-01-03",
+    "reward": "碎星币 x300、基础肥料 x5（以游戏内实际发放为准）",
+    "status": "active",
+    "source": "官方定档公示信息整理",
+    "verified": "beta",
+    "updatedAt": "2026-11-29"
+  },
+  {
+    "id": "code-002",
+    "name": "连接测试纪念回馈码（示例已过期）",
+    "aliases": ["三测码"],
+    "category": "兑换码",
+    "code": "CBT3THANKS",
+    "origin": "连接测试阶段活动（示例已失效状态）",
+    "validUntil": "2026-10-19",
+    "reward": "测试纪念徽章",
+    "status": "expired",
+    "source": "三测归档记录",
+    "verified": "beta",
+    "updatedAt": "2026-10-20"
+  }
+]

@@ -1,0 +1,26 @@
+export const HYG_GAME_BIZ_CN = 'hyg_cn';
+export const HYG_GAME_BIZ_OS = 'hyg_global';
+export const HYG_SERVER_CN = 'prod_gf_cn';
+export const OLD_URL = 'https://api-takumi.mihoyo.com';
+export const NEW_URL = 'https://api-takumi-record.mihoyo.com';
+export const BBS_API = 'https://bbs-api.miyoushe.com';
+export const PUBLIC_DATA_API = 'https://public-data-api.mihoyo.com';
+export const PUBLIC_API = 'https://public-operation-common.mihoyo.com';
+export const OS_HOST = 'https://sg-public-api.hoyolab.com';
+export const OS_RECORD_HOST = 'https://sg-act-public-api.hoyolab.com';
+export const OS_PUBLIC_DATA_API = 'https://sg-public-data-api.hoyoverse.com';
+export const OS_ACCOUNT_API = 'https://api-account-os.hoyolab.com';
+export const PUBLIC_OS_API = 'https://public-operation-common-sg.hoyoverse.com';
+export const HYG_BIND_API = `${OLD_URL}/binding/api`;
+export const HYG_GAME_INFO_API = `${HYG_BIND_API}/getUserGameRolesByCookie?game_biz=${HYG_GAME_BIZ_CN}`;
+export const HYG_API = `${NEW_URL}/event/game_record_hyg/api/hyg`;
+export const HYG_INDEX_API = `${HYG_API}/index`;
+export const HYG_NOTE_API = `${HYG_API}/note`;
+export const HYG_GACHA_RECORD_API = `${HYG_API}/gacha_record`;
+export const HYG_MONTHLY_API = `${OLD_URL}/event/hyg_ledger/month_info`;
+export const PUBLIC_GACHA_LOG_API = `${PUBLIC_API}/common/gacha_record/api`;
+export const HYG_GET_GACHA_LOG_API = `${PUBLIC_GACHA_LOG_API}/getGachaLog`;
+export const PUBLIC_GACHA_OS_LOG_API = `${PUBLIC_OS_API}/common/gacha_record/api`;
+export const HYG_GET_GACHA_OS_LOG_API = `${PUBLIC_GACHA_OS_LOG_API}/getGachaLog`;
+export const HYG_BBS_FORUM_POST_LIST_API = `${BBS_API}/post/wapi/getForumPostList`;
+//# sourceMappingURL=api.js.map

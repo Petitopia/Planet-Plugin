@@ -1,0 +1,17 @@
+<div class="planet-header">
+  <div class="header-left">
+    <img class="logo" src="{{@sys.resourcesPath}}/common/images/logo.png" alt="Planet" />
+    <div class="title-wrap">
+      <div class="eyebrow">{{en || 'PETIT PLANET'}}</div>
+      <div class="main-title">{{cn || '星布谷地'}}</div>
+      {{if subtitle}}
+      <div class="subtitle">{{subtitle}}</div>
+      {{/if}}
+    </div>
+  </div>
+  {{if sourceLabel}}
+  <div class="source-pill {{isMock ? 'is-mock' : ''}}">
+    {{sourceLabel}}
+  </div>
+  {{/if}}
+</div>
