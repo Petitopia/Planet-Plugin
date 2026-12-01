@@ -3,64 +3,87 @@ import { rulePrefix } from '../lib/common.js';
 import { registerHelpModule } from '../lib/helpRegistry.js';
 import { PlanetPlugin } from '../lib/plugin.js';
 import settings from '../lib/settings.js';
-import { CODEX_CATEGORIES, searchUnifiedCodex } from '../model/catalog.js';
+import { getCatalog, getCreatures, getFlowers, getRecipes, getCrops, getImg } from '../lib/planetData.js';
 registerHelpModule({
     id: 'codex',
     title: '星谷图鉴',
     icon: '📘',
     priority: 20,
-    items: [
-        {
-            title: '总图鉴统一检索',
-            desc: '统一查询物品、生物、服装、菜谱、友邻、星屿、花朵杂交的详情与获取途径',
-            commands: ['图鉴 <名称>', '图鉴 <类别>', '图鉴 <类别> <名称>'],
-        },
-    ],
+    items: [{ title: '图鉴详情', desc: '查看任一图鉴条目的详细资料图（物品/生物/花卉/菜谱/作物）', commands: ['图鉴 <名称>'] }],
 });
+function findEntry(q) {
+    const ql = q.toLowerCase();
+    const hit = (arr, nameKey = 'name') => arr.find((i) => (i[nameKey] || '').toLowerCase() === ql) || arr.find((i) => (i[nameKey] || '').includes(q));
+    const cat = hit(getCatalog().items);
+    if (cat)
+        return { kind: 'catalog', item: cat };
+    const cre = hit(getCreatures());
+    if (cre)
+        return { kind: 'creature', item: cre };
+    const fl = hit(getFlowers().flowers);
+    if (fl)
+        return { kind: 'flower', item: fl };
+    const rec = hit(getRecipes());
+    if (rec)
+        return { kind: 'recipe', item: rec };
+    for (const k of getCrops().crops) {
+        const v = hit(k.varieties || []);
+        if (v)
+            return { kind: 'crop', item: v, cropKind: k.kind };
+    }
+    return null;
+}
+const gradeName = (q) => (q === 'S' ? '金色' : q === 'A' ? '紫色' : q === 'B' ? '蓝色' : q === 'C' ? '白色' : (q || '-'));
 export class Codex extends PlanetPlugin {
     constructor() {
         super({
-            name: '[Planet-Plugin]Codex',
-            dsc: '星布谷地总图鉴（物品/生物/服装/菜谱/友邻/星屿/花朵杂交）',
-            event: 'message',
-            priority: _.get(settings.getConfig('priority'), 'codex', 70),
-            rule: [
-                {
-                    reg: `${rulePrefix}\\s*(图鉴|物品|生物|服装)(?:\\s+(.*))?$`,
-                    fnc: 'queryCodex',
-                },
-            ],
+            name: '[Planet-Plugin]Codex', dsc: '星谷图鉴详情', event: 'message',
+            priority: _.get(settings.getConfig('priority'), 'codex', 55),
+            rule: [{ reg: `${rulePrefix}\\s*(?:图鉴|物品|生物|服装)\\s+(.+)$`, fnc: 'detail' }],
         });
     }
-    async queryCodex() {
+    async detail() {
         const raw = this.parseMsgPrefix();
-        const prefixMatch = /^(图鉴|物品|生物|服装)\s*(.*)$/.exec(raw);
-        const cmd = prefixMatch?.[1] || '图鉴';
-        const arg = (prefixMatch?.[2] || '').trim();
-        const query = cmd === '图鉴' ? arg : arg ? `${cmd} ${arg}` : cmd;
-        const res = await searchUnifiedCodex(query);
-        if (!res.entries.length) {
-            const sug = res.suggestions.join('、');
-            await this.reply(`未在星谷图鉴中找到「${query}」。\n相近候选：${sug || '暂无'}\n支持类别：${CODEX_CATEGORIES.join(' / ')}`);
+        const m = /^(?:图鉴|物品|生物|服装)\s+(.+)$/.exec(raw);
+        const q = (m?.[1] || '').trim();
+        if (!q)
+            return true;
+        const found = findEntry(q);
+        if (!found) {
+            await this.reply(`图鉴未找到「${q}」。可发送对应列表指令（如 p海洋生物列表）浏览。`);
             return true;
         }
-        const list = res.entries.slice(0, 8);
-        const title = res.isCategory ? `星谷图鉴 · ${res.categoryName}` : `星谷图鉴 · ${query}`;
-        const subtitle = query
-            ? `共命中 ${res.entries.length} 条${res.entries.length > 8 ? '（展示前 8 条）' : ''} · 支持「p图鉴 <类别> <名称>」消歧`
-            : `支持类别：${CODEX_CATEGORIES.join(' / ')}`;
-        const fallback = [
-            `【${title}】`,
-            ...list.map(en => `▸ ${en.name} [${en.kindLabel}]\n` +
-                en.rows.map(r => `  ${r.label}：${r.value}`).join('\n')),
-        ].join('\n');
-        return this.replyRender('codex/index.html', {
-            title,
-            subtitle,
-            entries: list,
-            items: res.items,
-            sourceLabel: res.meta.isMock ? 'Mock 演示数据' : '',
-            isMock: res.meta.isMock,
+        const { kind, item } = found;
+        let rows = [];
+        let desc = item.description || item.desc || '';
+        let subtitle = '';
+        if (kind === 'catalog') {
+            subtitle = `${item.category} · ${item.subcategory || ''}`;
+            rows = [{ label: '分类', value: item.category }, { label: '子类', value: item.subcategory || '-' }, { label: '品质', value: gradeName(item.quality) }];
+            const facts = item.details?.facts || [];
+            facts.slice(0, 8).forEach((f) => { if (!['原始品质'].includes(f.label))
+                rows.push({ label: f.label, value: f.value }); });
+        }
+        else if (kind === 'creature') {
+            subtitle = `${item.subcategory} · ${gradeName(item.quality)}`;
+            rows = [{ label: '地区', value: item.region || '-' }, { label: '出没地', value: item.habitat || '-' }, { label: '季节', value: item.season || '-' }, { label: '时间', value: item.time || '-' }, { label: '天气', value: item.weather || '-' }, { label: '品质', value: gradeName(item.quality) }];
+        }
+        else if (kind === 'flower') {
+            subtitle = `${item.family} · ${gradeName(item.grade)}`;
+            rows = [{ label: '花种', value: item.family }, { label: '颜色', value: (item.colors || []).join('、') }, { label: '品质', value: gradeName(item.grade) }, { label: '产地', value: item.area || '-' }];
+        }
+        else if (kind === 'recipe') {
+            subtitle = `${item.category} · ${item.cooker || ''}`;
+            rows = [{ label: '分类', value: item.category }, { label: '烹饪', value: item.cooker || '-' }, { label: '体力', value: item.stamina ?? '-' }, { label: '力量', value: item.strength ?? '-' }, ...(item.buff ? [{ label: '效果', value: `${item.buff.name}${item.buff.tier || ''}` }] : [])];
+        }
+        else if (kind === 'crop') {
+            subtitle = `${found.cropKind} · ${item.variant || ''}`;
+            rows = [{ label: '作物', value: found.cropKind }, { label: '品种', value: item.variant || '-' }, { label: '品质', value: gradeName(item.quality) }];
+        }
+        const fallback = [`【${item.name}】`, subtitle, ...rows.map((r) => `${r.label}：${r.value}`), desc ? '\n' + desc : ''].join('\n');
+        return this.replyRender('detail/index.html', {
+            enTitle: 'CODEX', title: item.name, subtitle, sourceLabel: '合并数据源 · 本机图鉴',
+            img: getImg(item.name), rows, desc,
         }, fallback);
     }
 }

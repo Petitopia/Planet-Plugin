@@ -34,22 +34,7 @@ const MOCK_NEWS = [
         isMock: true,
     },
 ];
-const MOCK_CODES = [
-    {
-        id: 'mys-code-1',
-        name: '星布谷地公测前瞻码',
-        aliases: [],
-        category: '兑换码',
-        code: 'PETIT1204',
-        origin: '米游社官方前瞻（预留Mock）',
-        validUntil: '2027-01-03',
-        reward: '碎星币 x300、普通鱼饵 x5',
-        status: 'active',
-        source: '米游社（Mock）',
-        verified: 'unverified',
-        updatedAt: '2026-11-29',
-    },
-];
+const MOCK_CODES = [];
 class DefaultMockMiyousheClient {
     async fetchNews(limit = 5, options = {}) {
         const kind = options.kind || 'all';
@@ -370,7 +355,7 @@ export class MiyousheAdapter {
         }
     }
     async getCodes() {
-        return this.client.fetchCodes();
+        return null;
     }
     async getGachaSummary(uid) {
         return this.client.fetchGachaRecords(uid);

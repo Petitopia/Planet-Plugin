@@ -211,7 +211,7 @@ export class XbgdAdapter {
                     id: String(r.id),
                     type: kind,
                     itemName: String(r.item_name || r.itemName || r.title || '未知物品'),
-                    quantity: Number(r.quantity || 1),
+                    quantity: Number(r.quantity || r.item_count || 1),
                     priceRef: r.price_ref || r.price ? String(r.price_ref || r.price) : undefined,
                     note: r.note || r.description || (r.star_code ? `星球码: ${r.star_code}` : undefined),
                     authorQq: String(r.author_qq || ''),
@@ -245,9 +245,9 @@ export class XbgdAdapter {
             for (const r of items) {
                 entries.push({
                     id: String(r.id),
-                    species: String(r.creature_name || r.item_name || r.species || '未知物种'),
+                    species: String(r.creature_name || r.item_name || r.species || r.related_name || '未知物种'),
                     category: cat,
-                    sizeCm: Number(r.size || r.size_cm || 0),
+                    sizeCm: Number(r.size || r.size_cm || r.related_value || 0),
                     playerName: String(r.player_name || r.author_name || '匿名玩家'),
                     playerQq: String(r.author_qq || ''),
                     status: 'approved',

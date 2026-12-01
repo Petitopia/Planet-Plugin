@@ -42,17 +42,16 @@ export class Code extends PlanetPlugin {
         }
         const fallback = [
             '【星布谷地有效兑换码】',
-            ...active.map(c => `▸ ${c.code}\n  奖励：${c.reward} | 有效期至：${c.validUntil}`),
+            ...active.map(c => `▸ ${c.code}\n  奖励：${c.reward}${c.validUntil ? ' | 有效期至：' + c.validUntil : ''}`),
         ].join('\n');
         return this.replyRender('card/index.html', {
             enTitle: 'REDEEM CODES',
             title: '星布谷地官方兑换码',
             subtitle: '自动隐藏已过期兑换码',
-            sourceLabel: res.meta.isMock ? 'Mock 演示数据' : '',
             isMock: res.meta.isMock,
             sections: active.map(c => ({
                 title: c.code,
-                badge: `有效至 ${c.validUntil}`,
+                badge: c.validUntil ? `有效至 ${c.validUntil}` : '长期有效',
                 badgeType: 'mint',
                 rows: [
                     { label: '奖励内容', value: c.reward },

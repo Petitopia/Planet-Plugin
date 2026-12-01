@@ -4,7 +4,7 @@ import { DISCLAIMER_TEXT, rulePrefix } from './common.js';
 import { pluginName, resourcesPath } from './path.js';
 import settings from './settings.js';
 import version from './version.js';
-import { readJson } from './storage.js';
+import { getActive } from './accountStore.js';
 import { appendButtons } from './buttons.js';
 export class PlanetPlugin extends plugin {
     parseMsgPrefix() {
@@ -14,8 +14,7 @@ export class PlanetPlugin extends plugin {
         const targetQq = String(qq || this.e?.user_id || '');
         if (!targetQq)
             return null;
-        const map = readJson('bind.json', {});
-        return map[targetQq] || null;
+        return getActive(targetQq);
     }
     async resolveTargetQq() {
         const selfQq = String(this.e?.user_id || '');
@@ -32,8 +31,8 @@ export class PlanetPlugin extends plugin {
     }
     async requireBind() {
         const bind = this.getBindInfo();
-        if (!bind || !bind.uid) {
-            await this.reply('发布/提交类功能需先绑定游戏 UID，请发送：p绑定 <UID>（例：p绑定 1000001）');
+        if (!bind || !bind.uid || !bind.starCode) {
+            await this.reply('发布/提交类功能需先绑定账号（游戏名 + UID + 星空码），请发送：\np绑定 <游戏名> <UID> <星空码>\n例：p绑定 云果 1000001 XBGD1234');
             return null;
         }
         return bind;
@@ -84,7 +83,7 @@ export class PlanetPlugin extends plugin {
         }
         const renderCfg = _.get(settings.getConfig('config'), 'render', { scale: 100 });
         const scaleCfg = _.get(renderCfg, 'scale', 100);
-        const scaleCfgValue = Math.min(2, Math.max(0.5, scaleCfg / 100)) * 2;
+        const scaleCfgValue = Math.min(2, Math.max(0.5, scaleCfg / 100)) * 1.45;
         const scale = (cfg?.scale || 1) * scaleCfgValue;
         const pct = `style='transform:scale(${scale})'`;
         const layoutPathFull = path.join(resourcesPath, 'common/layout/');
@@ -111,10 +110,60 @@ export class PlanetPlugin extends plugin {
                         copyright: `Created By ${version.name} ${version.yunzai} & ${pluginName} v${version.version}`,
                         createdby: `Created By <span class="highlight">${pluginName}</span> <span class="ver">v${version.version}</span> & <span class="highlight">Petitopia</span>`,
                     },
-                    quality: cfg.quality || 90,
+                    quality: cfg.quality || 65,
                 };
             },
         });
+    }
+    async replyPaged(title, rows, opts = {}) {
+        const PAGE = opts.page || 150;
+        const cols = opts.cols || 6;
+        const banner = opts.banner;
+        const enTitle = opts.enTitle || 'PLANET CODEX';
+        if (!rows || !rows.length) {
+            await this.reply(`【${title}】暂无数据`);
+            return true;
+        }
+        const pages = Math.ceil(rows.length / PAGE);
+        const imgs = [];
+        for (let i = 0; i < pages; i++) {
+            const sub = rows.slice(i * PAGE, (i + 1) * PAGE);
+            const img = await this.render('datalist/index.html', {
+                enTitle, title,
+                subtitle: pages > 1 ? `第 ${i + 1}/${pages} 页 · 共 ${rows.length} 项` : `共 ${rows.length} 项`,
+                cols, banner, groups: [{ items: sub }], foot: `共 ${rows.length} 项`,
+            }, { retType: 'base64' });
+            if (img)
+                imgs.push({ img, i });
+        }
+        if (!imgs.length) {
+            await this.reply(`【${title}】共 ${rows.length} 项`);
+            return true;
+        }
+        if (imgs.length === 1) {
+            await this.reply(imgs[0].img);
+            return true;
+        }
+        const e = this.e;
+        const nodes = imgs.map((x) => ({ message: x.img, nickname: `${title} ${x.i + 1}/${pages}`, user_id: String(e?.user_id || '') }));
+        try {
+            if (e?.group?.makeForwardMsg)
+                await this.reply(await e.group.makeForwardMsg(nodes));
+            else if (e?.friend?.makeForwardMsg)
+                await this.reply(await e.friend.makeForwardMsg(nodes));
+            else
+                for (const x of imgs)
+                    await this.reply(x.img);
+        }
+        catch {
+            for (const x of imgs) {
+                try {
+                    await this.reply(x.img);
+                }
+                catch { }
+            }
+        }
+        return true;
     }
     async replyRender(renderPath, renderData, fallbackText, buttons) {
         try {
