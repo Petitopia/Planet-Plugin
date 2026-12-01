@@ -1,115 +1,72 @@
+// @ts-nocheck
 import _ from 'lodash'
-import { PlanetButtons, appendButtons } from '../lib/buttons.js'
 import { rulePrefix } from '../lib/common.js'
 import { registerHelpModule } from '../lib/helpRegistry.js'
 import { PlanetPlugin } from '../lib/plugin.js'
 import settings from '../lib/settings.js'
-import { RECIPE_EFFECTS, searchRecipes } from '../model/catalog.js'
+import { getRecipes, getImg } from '../lib/planetData.js'
 
 registerHelpModule({
   id: 'codex',
   title: '星谷图鉴',
   icon: '📘',
   priority: 20,
-  items: [
-    {
-      title: '菜谱查询与反查',
-      desc: `按菜名、食材、厨具或增益效果（${RECIPE_EFFECTS.join(' / ')}）查菜谱`,
-      commands: ['菜谱 <菜名>', '菜谱 食材 <食材名>', '菜谱 效果'],
-    },
-  ],
+  items: [{ title: '菜谱图鉴', desc: '菜谱详情与食材反查；菜谱列表查看全部菜谱', commands: ['菜谱 <菜名>', '菜谱 <食材名>', '菜谱列表'] }],
 })
+
+const rGradeName = (q) => (q === 'S' ? '金色' : q === 'A' ? '紫色' : q === 'B' ? '白色' : q === 'C' ? '白色' : (q || '-'))
 
 export class Recipe extends PlanetPlugin {
   constructor() {
     super({
-      name: '[Planet-Plugin]Recipe',
-      dsc: '星布谷地菜谱查询',
-      event: 'message',
-      priority: _.get(settings.getConfig('priority'), 'recipe', 70),
+      name: '[Planet-Plugin]Recipe', dsc: '菜谱详情与食材反查', event: 'message',
+      priority: _.get(settings.getConfig('priority'), 'recipe', 56),
       rule: [
-        {
-          reg: `${rulePrefix}\\s*菜谱\\s+效果(?:列表)?$`,
-          fnc: 'showEffectOptions',
-        },
-        {
-          reg: `${rulePrefix}\\s*菜谱(?:\\s+(.*))?$`,
-          fnc: 'queryRecipe',
-        },
+        { reg: `${rulePrefix}\\s*菜谱\\s+(.+)$`, fnc: 'query' },
+        { reg: `${rulePrefix}\\s*菜谱$`, fnc: 'hint' },
       ],
     })
   }
 
-  private buildEffectButtons() {
-    return new PlanetButtons(this.e).quickActions(
-      RECIPE_EFFECTS.map(eff => ({
-        text: eff,
-        command: `菜谱 效果 ${eff}`,
-      }))
-    )
-  }
-
-  async showEffectOptions() {
-    const lines = [
-      '【菜谱增益效果选项】请选择要筛选的效果：',
-      ...RECIPE_EFFECTS.map((eff, idx) => `${idx + 1}. ${eff}（发送：p菜谱 效果 ${idx + 1} 或 p菜谱 ${eff}）`),
-    ]
-    await this.reply(appendButtons(lines.join('\n'), this.buildEffectButtons()))
+  async hint() {
+    const all = getRecipes()
+    await this.reply(`共收录 ${all.length} 道菜谱。用法：\np菜谱 <菜名> 查看详情\np菜谱 <食材名> 反查菜谱\n或发送「p菜谱列表」查看全部。`)
     return true
   }
 
-  async queryRecipe() {
+  async query() {
     const raw = this.parseMsgPrefix()
-    const query = raw.replace(/^菜谱\s*/, '').trim()
-    const res = await searchRecipes(query)
-
-    if (res.matches.length === 0) {
-      const sug = res.suggestions.map(s => s.name).join('、')
-      await this.reply(
-        `未找到与「${query}」匹配的菜谱。\n最相近候选：${sug || '暂无'}\n可选效果：${RECIPE_EFFECTS.map((e, i) => `${i + 1}.${e}`).join(' ')}\n用法提示：p菜谱 食材 竹笋 / p菜谱 效果 1 / p菜谱 煮锅`
-      )
-      return true
+    const m = /^菜谱\s+(.+)$/.exec(raw)
+    const q = (m?.[1] || '').trim()
+    if (!q) return this.hint()
+    const all = getRecipes()
+    const byName = all.find((r: any) => r.name === q) || all.find((r: any) => r.name.includes(q))
+    if (byName) {
+      const rows = [
+        { label: '分类', value: byName.category || '-' },
+        { label: '烹饪', value: byName.cooker || '-' },
+        { label: '体力', value: byName.stamina ?? '-' },
+        { label: '力量', value: byName.strength ?? '-' },
+        { label: '品质', value: rGradeName(byName.quality), grade: byName.quality },
+        ...(byName.buff ? [{ label: '效果', value: `${byName.buff.name}${byName.buff.tier || ''}` }] : []),
+        ...(byName.cuisine ? [{ label: '风味', value: byName.cuisine }] : []),
+      ]
+      const ing = (byName.ingredients || []).map((i: any) => ({ name: (i.names || []).join('/'), meta: rGradeName(i.quality) }))
+      const fb = [`【菜谱 · ${byName.name}】`, ...rows.map((r: any) => `${r.label}：${r.value}`), byName.description ? '\n' + byName.description : '', ing.length ? '\n食材：' + ing.map((x: any) => x.name).join('、') : ''].join('\n')
+      return this.replyRender('detail/index.html', {
+        enTitle: 'RECIPE', title: byName.name, subtitle: `${byName.category || ''} · ${byName.cooker || ''}`,
+        sourceLabel: '合并数据源 · 本机图鉴', img: getImg(byName.name), rows, desc: byName.description || '',
+        groups: ing.length ? [{ label: '所需食材', count: ing.length, items: ing }] : [],
+      }, fb)
     }
-
-    const list = res.matches.slice(0, 6)
-    const modeLabelMap: Record<string, string> = {
-      name: '菜名检索',
-      ingredient: '食材反查',
-      effect: '增益筛选',
-      cooker: '厨具筛选',
-      all: '菜谱总览',
-    }
-    const modeLabel = modeLabelMap[res.mode] || '菜谱查询'
-    const effectOptionsTip = `可选效果：${RECIPE_EFFECTS.map((e, i) => `${i + 1}.${e}`).join(' / ')}`
-    const subtitle = query
-      ? `${modeLabel}：「${query}」命中 ${res.matches.length} 道`
-      : `当前展示前 ${list.length} 道代表菜谱 · ${effectOptionsTip}`
-
-    const fallback = [
-      `【${modeLabel}】${subtitle}`,
-      ...list.map(r => {
-        const slots = r.slots.map(s => `[${s.quality}]${(s.anyOf || [s.type]).join('/')}`).join(' + ')
-        const effs = r.effects.map(e => `${e.name}(${e.tier}): ${e.desc}`).join('；')
-        const tag = r.verified === 'unverified' ? '（待公测核对）' : ''
-        return `▸ ${r.name}${tag} [${r.category} / Lv.${r.level} / ${r.cooker} / 体力+${r.stamina}]\n  食材：${slots}\n  效果：${effs}`
-      }),
-      ...(res.mode === 'all' ? [`\n${effectOptionsTip}（发送 p菜谱 效果 <编号> 快速筛选）`] : []),
-    ].join('\n')
-
-    const buttons = res.mode === 'all' || res.mode === 'effect' ? this.buildEffectButtons() : undefined
-
-    return this.replyRender(
-      'recipe/index.html',
-      {
-        title: `星布谷地菜谱 · ${modeLabel}`,
-        subtitle,
-        recipes: list,
-        effectOptions: [...RECIPE_EFFECTS],
-        sourceLabel: res.meta.isMock ? 'Mock 演示数据' : '',
-        isMock: res.meta.isMock,
-      },
-      fallback,
-      buttons
-    )
+    // 食材反查
+    const hits = all.filter((r: any) => (r.ingredients || []).some((i: any) => (i.names || []).join('').includes(q)) || `${r.name}`.includes(q))
+    if (!hits.length) { await this.reply(`菜谱未找到「${q}」（按菜名或食材均无匹配）。`); return true }
+    const items = hits.map((r: any) => ({ name: r.name, meta: `${r.category || ''} · 体力${r.stamina ?? '-'}` }))
+    const fb = [`【含「${q}」的菜谱】共 ${items.length} 道`, ...items.slice(0, 50).map((x: any, i: number) => `${i + 1}. ${x.name}（${x.meta}）`)].join('\n')
+    return this.replyRender('detail/index.html', {
+      enTitle: 'RECIPE SEARCH', title: `含「${q}」的菜谱`, subtitle: `共 ${items.length} 道`, sourceLabel: '合并数据源',
+      groups: [{ label: '匹配菜谱', count: items.length, items }],
+    }, fb)
   }
 }

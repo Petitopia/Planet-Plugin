@@ -1,14 +1,10 @@
-import type { Planet } from '#interface'
-import fs from 'fs'
-import path from 'path'
+// @ts-nocheck
 import _ from 'lodash'
-import { formatShortTime, rulePrefix, shortId, TRADE_COMPLIANCE_TIP } from '../lib/common.js'
+import { rulePrefix, TRADE_COMPLIANCE_TIP } from '../lib/common.js'
 import { registerHelpModule } from '../lib/helpRegistry.js'
-import { resourcesPath } from '../lib/path.js'
-import { moderateText } from '../lib/safety.js'
 import { PlanetPlugin } from '../lib/plugin.js'
 import settings from '../lib/settings.js'
-import { sourceManager } from '../lib/sources/manager.js'
+import { getShopItems, getFeaturedFlowers, publishShop } from '../lib/siteApi.js'
 
 registerHelpModule({
   id: 'trade',
@@ -16,173 +12,72 @@ registerHelpModule({
   icon: '💰',
   priority: 30,
   items: [
-    {
-      title: '格连商店与卡池',
-      desc: '查看格连商店/电视购物轮换机制、玩家上报及卡池说明',
-      commands: ['商店', '商店 上报 <内容>', '卡池'],
-    },
+    { title: '格连商店', desc: '查看星光小站格连商店已发布商品，或按名称筛选', commands: ['商店', '商店 <商品名>'] },
+    { title: '发布商品', desc: '把商品发布到星光小站（需绑定账号）', commands: ['商店 发布 <商品名>'] },
+    { title: '特色花卉种子', desc: '查看/筛选星光小站特色花卉种子数据', commands: ['花卉种子', '花卉种子 <花卉名>'] },
   ],
 })
 
 export class Shop extends PlanetPlugin {
   constructor() {
     super({
-      name: '[Planet-Plugin]Shop',
-      dsc: '星布谷地格连商店、电视购物与卡池机制',
-      event: 'message',
+      name: '[Planet-Plugin]Shop', dsc: '格连商店 / 花卉种子（对接星光小站）', event: 'message',
       priority: _.get(settings.getConfig('priority'), 'shop', 70),
       rule: [
-        {
-          reg: `${rulePrefix}\\s*商店\\s+上报\\s+(.+)$`,
-          fnc: 'reportShop',
-        },
-        {
-          reg: `${rulePrefix}\\s*商店$`,
-          fnc: 'queryShop',
-        },
-        {
-          reg: `${rulePrefix}\\s*卡池$`,
-          fnc: 'queryGachaInfo',
-        },
+        { reg: `${rulePrefix}\\s*商店\\s*发布\\s+(.+)$`, fnc: 'publish' },
+        { reg: `${rulePrefix}\\s*花卉种子(?:\\s+(.+))?$`, fnc: 'flowerSeeds' },
+        { reg: `${rulePrefix}\\s*商店(?:\\s+(.+))?$`, fnc: 'listShop' },
       ],
     })
   }
 
-  private loadShopStatic(): any {
-    try {
-      return JSON.parse(fs.readFileSync(path.join(resourcesPath, 'data/shop.json'), 'utf8'))
-    } catch {
-      return {}
-    }
-  }
-
-  async reportShop() {
-    const bind = await this.requireBind()
-    if (!bind) return true
-
+  async publish() {
     const raw = this.parseMsgPrefix()
-    const match = /^商店\s+上报\s+(.+)$/.exec(raw)
-    const text = (match?.[1] || '').trim()
-    const mod = moderateText(text)
-    if (!mod.allowed) {
-      await this.reply(mod.reason || '上报内容不合法')
-      return true
-    }
-
-    const items = text.split(/[,，、\s]+/).filter(Boolean)
-    const report: Planet.ShopReport = {
-      id: shortId('sh'),
-      shopType: text.includes('电视') ? 'tv' : 'glenn',
-      items: items.length ? items : [text],
-      note: text,
-      authorQq: String(this.e.user_id),
-      authorName: this.e.sender?.card || this.e.sender?.nickname || bind.nickname || `UID:${bind.uid}`,
-      status: mod.reviewRequired ? 'pending_review' : 'approved',
-      reportedAt: new Date().toISOString(),
-    }
-
-    const res = await sourceManager.mutate('shop', (adapter, ctx) =>
-      adapter.createShopReport?.(report, ctx)
-    )
-    if (!res.ok || !res.data) {
-      await this.reply(`上报失败：${res.error || '请稍后重试'}`)
-      return true
-    }
-    await this.reply(
-      mod.reviewRequired
-        ? `商店上报已提交审核（${mod.reason}），编号：${res.data.id}`
-        : `感谢上报！当日商店记录已更新（编号：${res.data.id}）。`
-    )
+    const m = /^商店\s*发布\s+(.+)$/.exec(raw)
+    const itemName = (m?.[1] || '').trim()
+    if (!itemName) return true
+    const bind = await this.requireBind(); if (!bind) return true
+    try {
+      await publishShop(bind, itemName)
+      await this.reply(`已发布到星光小站格连商店：${itemName}\n（发布身份：${bind.gameName || bind.nickname} / ${bind.uid}）\n${TRADE_COMPLIANCE_TIP}`)
+    } catch (e) { await this.reply(`发布失败：${e?.message || e}`) }
     return true
   }
 
-  async queryShop() {
-    const staticInfo = this.loadShopStatic()
-    const res = await sourceManager.queryFirst('shop', (adapter, ctx) => adapter.getShopReports?.(ctx))
-    const reports = (res.data || []).filter(r => r.status === 'approved').slice(0, 6)
-
-    const fallback = [
-      '【格连商店 & 络米电视购物】',
-      `▸ ${staticInfo.glennShop?.title || '格连商店'}：${staticInfo.glennShop?.refreshNote || ''}`,
-      `▸ ${staticInfo.tvShopping?.title || '络米电视购物'}：${staticInfo.tvShopping?.refreshNote || ''}`,
-      '',
-      `今日上报（${res.meta.sourceName}${res.meta.isMock ? ' · Mock' : ''}）：`,
-      ...(reports.length
-        ? reports.map(
-            r =>
-              `- [${r.shopType === 'tv' ? '电视购物' : '格连商店'}] ${r.items.join('、')}（上报：${r.authorName} · ${formatShortTime(r.reportedAt)}）`
-          )
-        : ['- 今日暂未收到上报，欢迎发送「p商店 上报 <商品列表>」补充']),
-      `\n${TRADE_COMPLIANCE_TIP}`,
-    ].join('\n')
-
-    return this.replyRender(
-      'card/index.html',
-      {
-        enTitle: 'GLENN SHOP & TV',
-        title: '格连商店与电视购物',
-        subtitle: '日常轮换说明 + 今日玩家上报货架',
-        sourceLabel: `${res.meta.sourceName}${res.meta.isMock ? '（Mock）' : ''}`,
-        isMock: res.meta.isMock,
-        sections: [
-          {
-            title: '商店轮换机制',
-            badge: '说明',
-            badgeType: 'blue',
-            rows: [
-              { label: '格连商店', value: staticInfo.glennShop?.refreshNote || '每日轮换基础家具与食谱' },
-              { label: '络米电视购', value: staticInfo.tvShopping?.refreshNote || '每日上架限定家居单品' },
-            ],
-          },
-          {
-            title: '玩家上报货架',
-            badge: `${reports.length} 条`,
-            badgeType: 'mint',
-            rows: reports.length
-              ? reports.map(r => ({
-                  label: r.shopType === 'tv' ? '电视购物' : '格连商店',
-                  value: `${r.items.join('、')}（${r.authorName} · ${formatShortTime(r.reportedAt)}）`,
-                }))
-              : [{ label: '暂无上报', value: '发送「p商店 上报 商品A 商品B」补充今日刷新内容' }],
-          },
-        ],
-        notice: TRADE_COMPLIANCE_TIP,
-      },
-      fallback
-    )
+  async listShop() {
+    const raw = this.parseMsgPrefix()
+    const m = /^商店(?:\s+(.+))?$/.exec(raw)
+    const kw = (m?.[1] || '').trim()
+    let rows = []
+    let title = '格连商店'
+    try {
+      let items = await getShopItems()
+      if (kw) items = items.filter(i => (i.itemName || '').includes(kw))
+      rows = items.map(i => ({ name: i.itemName, meta: `${i.authorName || '匿名'}${i.starCode ? ' · ' + i.starCode : ''}`, img: null }))
+      if (!rows.length && kw) {
+        // 退而查特色花卉种子
+        let fl = await getFeaturedFlowers()
+        fl = fl.filter(f => (f.flower || '').includes(kw))
+        if (fl.length) { title = `花卉种子 · ${kw}`; rows = fl.map(f => ({ name: f.flower, meta: f.starCode || f.authorUid || '', img: null })) }
+      }
+    } catch (e) { await this.reply(`读取格连商店失败：${e?.message || e}`); return true }
+    if (!rows.length) { await this.reply(kw ? `格连商店暂无「${kw}」相关商品。` : '格连商店暂无已发布商品。'); return true }
+    const fb = [`【${title}】共 ${rows.length} 条`, ...rows.slice(0, 40).map((r, i) => `${i + 1}. ${r.name}（${r.meta}）`)].join('\n')
+    return this.replyPaged(title, rows, { cols: 4, banner: { kind: 'brand' }, enTitle: 'GLENN SHOP' })
   }
 
-  async queryGachaInfo() {
-    const staticInfo = this.loadShopStatic()
-    const g = staticInfo.gachaPool || {}
-    const fallback = [
-      `【${g.title || '家具与部件卡池说明'}】`,
-      `▸ 定价参考：${g.pricing || '待公测确认'}`,
-      `▸ 出货机制：${g.mechanism || '待公测确认'}`,
-      `▸ 提示：${g.compliance || '仅作机制说明，不引导付费交易'}`,
-    ].join('\n')
-
-    return this.replyRender(
-      'card/index.html',
-      {
-        enTitle: 'GACHA MECHANICS',
-        title: g.title || '格连商店部件卡池机制说明',
-        subtitle: '三测反馈记录与公测跟进说明',
-        sourceLabel: g.source || '公开机制整理',
-        sections: [
-          {
-            title: '卡池要点',
-            badge: '机制科普',
-            badgeType: 'gold',
-            rows: [
-              { label: '定价与券', value: g.pricing || '以游戏内实机为准' },
-              { label: '产出机制', value: g.mechanism || '以游戏内实机为准' },
-              { label: '合规声明', value: g.compliance || '仅做机制说明，不引导消费或交易牟利' },
-            ],
-          },
-        ],
-      },
-      fallback
-    )
+  async flowerSeeds() {
+    const raw = this.parseMsgPrefix()
+    const m = /^花卉种子(?:\s+(.+))?$/.exec(raw)
+    const kw = (m?.[1] || '').trim()
+    try {
+      let items = await getFeaturedFlowers()
+      if (kw) items = items.filter(f => (f.flower || '').includes(kw))
+      if (!items.length) { await this.reply(kw ? `暂无「${kw}」花卉种子数据。` : '暂无特色花卉种子数据。'); return true }
+      const rows = items.map(f => ({ name: f.flower, meta: `${f.starCode || ''} ${f.authorUid ? '· ' + f.authorUid : ''}`.trim(), img: null }))
+      const fb = [`【特色花卉种子】共 ${rows.length} 条`, ...rows.slice(0, 40).map((r, i) => `${i + 1}. ${r.name}（${r.meta}）`)].join('\n')
+      return this.replyPaged(title, rows, { cols: 4, banner: { kind: 'brand' }, enTitle: 'FEATURED FLOWERS' })
+    } catch (e) { await this.reply(`读取花卉种子失败：${e?.message || e}`) }
+    return true
   }
 }

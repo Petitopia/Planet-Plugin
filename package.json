@@ -34,9 +34,9 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.2",
-    "@types/lodash": "^4.17.21",
+    "@types/lodash": "^4.17.28",
     "@types/md5": "^2.3.6",
-    "@types/node": "^25.0.10",
+    "@types/node": "^25.9.12",
     "@typescript-eslint/eslint-plugin": "^8.53.1",
     "@typescript-eslint/parser": "^8.53.1",
     "chokidar": "^4.0.3",

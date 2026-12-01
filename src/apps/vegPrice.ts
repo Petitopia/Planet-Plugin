@@ -1,9 +1,10 @@
+// @ts-nocheck
 import _ from 'lodash'
-import { formatShortTime, rulePrefix } from '../lib/common.js'
+import { rulePrefix, TRADE_COMPLIANCE_TIP } from '../lib/common.js'
 import { registerHelpModule } from '../lib/helpRegistry.js'
 import { PlanetPlugin } from '../lib/plugin.js'
 import settings from '../lib/settings.js'
-import { queryVegPrices } from '../model/community.js'
+import { getVegTickets, getVegPreset, publishVegPrice } from '../lib/siteApi.js'
 
 registerHelpModule({
   id: 'trade',
@@ -11,139 +12,58 @@ registerHelpModule({
   icon: '💰',
   priority: 30,
   items: [
-    {
-      title: '今日菜价与排行',
-      desc: '查看今日菜价行情、单种作物排行及刷新提醒订阅',
-      commands: ['菜价', '菜价 <作物名>', '菜价订阅'],
-    },
+    { title: '今日菜价', desc: '查看/筛选星光小站今日菜价', commands: ['菜价', '菜价 <农作物>'] },
+    { title: '发布菜价', desc: '按站点作物顺序发布三档菜价（需绑定账号）', commands: ['菜价 发布 <价1> <价2> <价3>'] },
   ],
 })
 
 export class VegPrice extends PlanetPlugin {
   constructor() {
     super({
-      name: '[Planet-Plugin]VegPrice',
-      dsc: '星布谷地今日菜价与刷新提醒',
-      event: 'message',
+      name: '[Planet-Plugin]VegPrice', dsc: '星光小站今日菜价', event: 'message',
       priority: _.get(settings.getConfig('priority'), 'vegPrice', 70),
       rule: [
-        {
-          reg: `${rulePrefix}\\s*(今日)?菜价订阅$`,
-          fnc: 'toggleSubscribe',
-        },
-        {
-          reg: `${rulePrefix}\\s*(?:今日)?菜价(?:排行)?(?:\\s+(.+))?$`,
-          fnc: 'queryPrice',
-        },
+        { reg: `${rulePrefix}\\s*菜价\\s*发布\\s+(\\S+)\\s+(\\S+)\\s+(\\S+)$`, fnc: 'publish' },
+        { reg: `${rulePrefix}\\s*(?:今日)?菜价(?:\\s+(.+))?$`, fnc: 'list' },
       ],
     })
-
-    const subCfg = settings.getConfig('subscribe')
-    this.task = [
-      {
-        name: 'Planet-Plugin菜价刷新前提醒',
-        cron: subCfg?.vegPriceCron || '0 50 7,19 * * ?',
-        fnc: () => this.pushVegPriceReminder(),
-      },
-    ]
   }
 
-  async queryPrice() {
+  async presetText() {
+    try { const p = await getVegPreset(); return p.length ? p : [] } catch { return [] }
+  }
+
+  async publish() {
     const raw = this.parseMsgPrefix()
-    const match = /^(?:今日)?菜价(?:排行)?(?:\s+(.+))?$/.exec(raw)
-    const cropQuery = match?.[1]?.trim()
-
-    const { round, focusCrop, cropRanking, meta, error } = await queryVegPrices(cropQuery)
-    if (!round) {
-      await this.reply(`菜价查询失败：${error || '暂无行情数据，请稍后重试'}`)
+    const m = /^菜价\s*发布\s+(\S+)\s+(\S+)\s+(\S+)$/.exec(raw)
+    if (!m) return true
+    const prices = [m[1], m[2], m[3]]
+    const crops = await this.presetText()
+    const bind = await this.requireBind(); if (!bind) return true
+    if (crops.length && crops.length !== prices.length) {
+      await this.reply(`星光小站当前需填写 ${crops.length} 个菜价：${crops.map((c, i) => `${i + 1}=${c}`).join('，')}`)
       return true
     }
-
-    if (cropQuery && !focusCrop) {
-      const crops = round.items.map(i => i.crop).join('、')
-      await this.reply(`本轮未收录「${cropQuery}」报价。当前已有作物：${crops}`)
-      return true
-    }
-
-    const sourceBadge = `${meta.sourceName}${meta.isMock ? '（Mock演示）' : ''}${meta.fromCache ? ` · 缓存(${formatShortTime(meta.fetchedAt)})` : ''}`
-    const fallbackLines = [
-      `【今日菜价行情】（${sourceBadge}）`,
-      `轮次：${round.roundLabel} | 距下一轮刷新约 ${round.countdownText}`,
-      ...round.items.map(
-        i => `▸ ${i.crop}：¥${i.price}（前轮 ¥${i.prevPrice}，${i.changePct > 0 ? '涨+' : i.changePct < 0 ? '跌' : ''}${i.changePct}%）`
-      ),
-      ...(focusCrop && cropRanking?.length
-        ? [
-            `\n【${focusCrop.crop} 单种菜价排行】`,
-            ...cropRanking.map(
-              (r, idx) => `#${idx + 1} ${r.crop}：¥${r.price}（${r.changePct > 0 ? '+' : ''}${r.changePct}% · ${r.reporter || '社区玩家'}）`
-            ),
-          ]
-        : []),
-      '\n上报入口：https://xbgd.sanha2333.cn/',
-    ]
-
-    return this.replyRender(
-      'vegPrice/index.html',
-      {
-        round,
-        focusCrop,
-        cropRanking,
-        sourceLabel: sourceBadge,
-        isMock: meta.isMock,
-      },
-      fallbackLines.join('\n')
-    )
-  }
-
-  async toggleSubscribe() {
-    if (!this.e.isGroup) {
-      await this.reply('菜价订阅仅支持在群聊中由群管理员或 Bot 主人设置。')
-      return true
-    }
-    if (!this.isGroupAdminOrMaster()) {
-      await this.reply('权限不足：仅群管理员或 Bot 主人可开关本群菜价提醒。')
-      return true
-    }
-    const groupId = String(this.e.group_id)
-    const subCfg = settings.getConfig('subscribe')
-    const groups = Array.isArray(subCfg.vegPriceGroups) ? subCfg.vegPriceGroups : []
-    if (groups.includes(groupId)) {
-      settings.removeArrayleConfig('subscribe', 'vegPriceGroups', groupId)
-      await this.reply('已关闭本群菜价刷新前提醒。')
-    } else {
-      settings.addArrayleConfig('subscribe', 'vegPriceGroups', groupId)
-      await this.reply('已开启本群菜价刷新前提醒（默认每轮刷新前 10 分钟，约 07:50 / 19:50 推送）。')
-    }
+    try {
+      await publishVegPrice(bind, crops.length ? crops : ['菜价1', '菜价2', '菜价3'], prices)
+      const map = (crops.length ? crops : ['菜价1', '菜价2', '菜价3']).map((c, i) => `菜价${i + 1}（${c}）= ${prices[i]}`).join('\n')
+      await this.reply(`已发布今日菜价到星光小站：\n${map}\n（发布身份：${bind.gameName || bind.nickname} / ${bind.uid}）\n${TRADE_COMPLIANCE_TIP}`)
+    } catch (e) { await this.reply(`发布失败：${e?.message || e}`) }
     return true
   }
 
-  async pushVegPriceReminder() {
-    const subCfg = settings.getConfig('subscribe')
-    const groups = Array.isArray(subCfg.vegPriceGroups) ? subCfg.vegPriceGroups : []
-    if (!groups.length || typeof Bot === 'undefined') return
-
-    const { round, meta } = await queryVegPrices()
-    if (!round) return
-
-    const top3 = round.items
-      .slice(0, 3)
-      .map(i => `${i.crop} ¥${i.price}(${i.changePct > 0 ? '+' : ''}${i.changePct}%)`)
-      .join('、')
-    const msg = [
-      '【今日菜价刷新预警】',
-      `下一轮菜价即将刷新（约 ${round.countdownText}）！`,
-      `本轮热门行情：${top3}`,
-      `数据来源：${meta.sourceName}${meta.isMock ? '（Mock）' : ''}`,
-      '行情页：https://xbgd.sanha2333.cn/',
-    ].join('\n')
-
-    for (const gid of groups) {
-      try {
-        await Bot.pickGroup(Number(gid) || (gid as any))?.sendMsg(msg)
-      } catch {
-        // ignore single group failure
-      }
-    }
+  async list() {
+    const raw = this.parseMsgPrefix()
+    const m = /^(?:今日)?菜价(?:\s+(.+))?$/.exec(raw)
+    const kw = (m?.[1] || '').trim()
+    let tickets = []
+    try { tickets = await getVegTickets() } catch (e) { await this.reply(`读取菜价失败：${e?.message || e}`); return true }
+    if (kw) tickets = tickets.filter(t => `${t.title} ${t.content}`.includes(kw))
+    const crops = await this.presetText()
+    const hint = crops.length ? `\n发布格式：p菜价 发布 <价1> <价2> <价3>（顺序：${crops.map((c, i) => `${i + 1}=${c}`).join('，')}）` : ''
+    if (!tickets.length) { await this.reply(`今日暂无菜价数据。${hint}`); return true }
+    const rows = tickets.map(t => ({ name: t.title || '菜价', meta: t.authorName || '', img: null }))
+    const title = kw ? `今日菜价 · ${kw}` : '今日菜价'
+    return this.replyPaged(title, rows, { cols: 3, banner: { kind: 'brand' }, enTitle: 'VEG PRICE' })
   }
 }

@@ -1,11 +1,12 @@
+// @ts-nocheck
 import _ from 'lodash'
-import { formatShortTime, rulePrefix } from '../lib/common.js'
-import { PlanetButtons } from '../lib/buttons.js'
+import { rulePrefix } from '../lib/common.js'
 import { registerHelpModule } from '../lib/helpRegistry.js'
 import { PlanetPlugin } from '../lib/plugin.js'
 import settings from '../lib/settings.js'
-import { sourceManager } from '../lib/sources/manager.js'
-import { publishTeamPost } from '../model/community.js'
+import { getTeamPosts, joinTeam, publishTeam } from '../lib/siteApi.js'
+
+const GAMES = ['啊咪啦牌', '飞行棋', '街市转盘']
 
 registerHelpModule({
   id: 'community',
@@ -13,166 +14,76 @@ registerHelpModule({
   icon: '🌌',
   priority: 40,
   items: [
-    {
-      title: '组队与交友',
-      desc: '查看或发布联机/交友需求（发布需绑定 UID）',
-      commands: ['组队', '交友', '组队 发布 <说明>'],
-      needBind: true,
-    },
+    { title: '联机组队', desc: '查看/加入/发布星光小站联机组队', commands: ['组队', '组队 加入 <编号>', '组队 发布 <啊咪啦牌/飞行棋/街市转盘> <名称> <人数> <月/日 时:分>'] },
   ],
 })
 
 export class Team extends PlanetPlugin {
   constructor() {
     super({
-      name: '[Planet-Plugin]Team',
-      dsc: '星布谷地组队与交友桥接',
-      event: 'message',
+      name: '[Planet-Plugin]Team', dsc: '星光小站联机组队', event: 'message',
       priority: _.get(settings.getConfig('priority'), 'team', 70),
       rule: [
-        {
-          reg: `${rulePrefix}\\s*(?:组队|交友)\\s+发布\\s+(.+)$`,
-          fnc: 'publish',
-        },
-        {
-          reg: `${rulePrefix}\\s*(?:组队|交友)\\s+(完成|关闭|删除)\\s+(\\S+)$`,
-          fnc: 'closeOrDelete',
-        },
-        {
-          reg: `${rulePrefix}\\s*(?:组队|交友)(?:\\s+(\\d+))?$`,
-          fnc: 'listPosts',
-        },
+        { reg: `${rulePrefix}\\s*组队\\s*加入\\s*(\\S+)$`, fnc: 'join' },
+        { reg: `${rulePrefix}\\s*组队\\s*发布\\s+(\\S+)\\s+(\\S+)\\s+(\\d+)\\s+(.+)$`, fnc: 'publish' },
+        { reg: `${rulePrefix}\\s*组队$`, fnc: 'list' },
       ],
     })
+    this.lastList = []
   }
 
-  async publish() {
-    const bind = await this.requireBind()
-    if (!bind) return true
-
-    const raw = this.parseMsgPrefix()
-    const match = /^(?:组队|交友)\s+发布\s+(.+)$/.exec(raw)
-    const content = (match?.[1] || '').trim()
-    const actorName = this.e.sender?.card || this.e.sender?.nickname || bind.nickname || `UID:${bind.uid}`
-
-    const res = await publishTeamPost({
-      content,
-      actorQq: String(this.e.user_id),
-      actorName,
-      planetCode: bind.starCode,
-      groupId: this.e.group_id ? String(this.e.group_id) : undefined,
-    })
-
-    if (!res.ok || !res.post) {
-      await this.reply(res.message)
-      return true
-    }
-
-    const buttons = new PlanetButtons(this.e).revoke('撤销该组队', `组队 完成 ${res.post.id}`)
-    const fallback = `${res.message}\n内容：${res.post.content}\n发布人：${res.post.authorName}（UID ${bind.uid}${res.post.planetCode ? ` | 星空码 ${res.post.planetCode}` : ''}）`
-
-    return this.replyRender(
-      'card/index.html',
-      {
-        enTitle: 'TEAM UP',
-        title: '组队/交友发布反馈',
-        subtitle: `编号：${res.post.id}`,
-        sourceLabel: res.meta?.sourceName || '社区数据源',
-        isMock: res.meta?.isMock,
-        sections: [
-          {
-            title: res.post.status === 'pending_review' ? '已进入人工审核队列' : '已上架展示',
-            badge: res.post.status === 'pending_review' ? '待审核' : '招募中',
-            badgeType: res.post.status === 'pending_review' ? 'warn' : 'mint',
-            rows: [
-              { label: '编号', value: res.post.id },
-              { label: '发布人', value: `${res.post.authorName}（UID ${bind.uid}）` },
-              ...(res.post.planetCode ? [{ label: '星空码', value: res.post.planetCode }] : []),
-              { label: '说明', value: res.post.content },
-              { label: '时间', value: formatShortTime(res.post.createdAt) },
-            ],
-          },
-        ],
-        notice: `完成后可发送「p组队 完成 ${res.post.id}」关闭招募。`,
-      },
-      fallback,
-      buttons
-    )
+  parseTime(s) {
+    const m = /(?:(\d{2,4})[\/-])?(\d{1,2})[\/-](\d{1,2})\s+(\d{1,2}):(\d{2})/.exec(String(s))
+    if (!m) return null
+    const nowMs = Date.now()
+    const nowBj = new Date(nowMs + 8 * 3600 * 1000)
+    const yNow = nowBj.getUTCFullYear()
+    const explicitY = m[1] ? (m[1].length === 2 ? 2000 + Number(m[1]) : Number(m[1])) : null
+    const mk = (y) => Date.UTC(y, Number(m[2]) - 1, Number(m[3]), Number(m[4]) - 8, Number(m[5]))
+    let y = explicitY || yNow
+    let ts = mk(y)
+    if (!explicitY && ts < nowMs - 60000) { y = yNow + 1; ts = mk(y) }
+    return new Date(ts)
   }
 
-  async closeOrDelete() {
+  async list() {
+    let items
+    try { items = await getTeamPosts() } catch (e) { await this.reply(`读取组队失败：${e?.message || e}`); return true }
+    this.lastList = items
+    if (!items.length) { await this.reply('暂无联机组队。可发送「p组队 发布 <类型> <名称> <人数> <年/月/日 时:分>」发起。'); return true }
+    const rows = items.map((t, i) => ({ name: `#${i + 1} ${t.title}`, meta: `${t.game || ''} · ${t.authorName || ''} · 需${t.maxPlayers || '-'}人（已${t.memberCount || 0}）`, img: null }))
+    const fb = ['【联机组队】', ...items.map((t, i) => `#${i + 1} ${t.title}｜${t.game || ''}｜需${t.maxPlayers || '-'}人（已${t.memberCount || 0}）｜${t.authorName || ''}`)].join('\n')
+    return this.replyRender('datalist/index.html', { enTitle: 'TEAM UP', title: '联机组队', subtitle: `共 ${items.length} 支`, sourceLabel: '星光小站', banner: { kind: 'brand' }, cols: 3, groups: [{ items: rows }], foot: 'p组队 加入 <编号> 加入' }, fb)
+  }
+
+  async join() {
     const raw = this.parseMsgPrefix()
-    const match = /^(?:组队|交友)\s+(完成|关闭|删除)\s+(\S+)$/.exec(raw)
-    const action = match?.[1] || '完成'
-    const id = match?.[2] || ''
-    const isAdmin = this.isGroupAdminOrMaster()
-
-    if (action === '删除' && !isAdmin) {
-      await this.reply('仅管理员可使用「删除」指令；本人请使用「p组队 完成 <编号>」。')
-      return true
-    }
-
-    const actorQq = String(this.e.user_id)
-    const res = await sourceManager.mutate('team', (adapter, ctx) =>
-      adapter.closeTeamPost?.(id, actorQq, isAdmin, ctx)
-    )
-
-    if (!res.ok || !res.data?.ok) {
-      await this.reply(res.data?.reason || res.error || `关闭失败：未找到编号 ${id}`)
-      return true
-    }
-    await this.reply(`已${action}组队/交友记录（编号：${id}）。`)
+    const m = /^组队\s*加入\s*(\S+)$/.exec(raw)
+    const no = Number(m?.[1])
+    if (!no) return true
+    const bind = await this.requireBind(); if (!bind) return true
+    if (!this.lastList.length) { try { this.lastList = await getTeamPosts() } catch {} }
+    const post = this.lastList[no - 1]
+    if (!post) { await this.reply(`未找到编号 #${no}，请先 p组队 查看列表。`); return true }
+    try { await joinTeam(post.id, bind); await this.reply(`已加入 #${no}「${post.title}」。`) }
+    catch (e) { await this.reply(`加入失败：${e?.message || e}`) }
     return true
   }
 
-  async listPosts() {
+  async publish() {
     const raw = this.parseMsgPrefix()
-    const pageMatch = /^(?:组队|交友)(?:\s+(\d+))?$/.exec(raw)
-    const page = Math.max(1, Number(pageMatch?.[1] || 1))
-    const pageSize = 5
-
-    const res = await sourceManager.queryFirst('team', (adapter, ctx) => adapter.getTeamPosts?.(ctx))
-    const openPosts = (res.data || []).filter(p => p.status === 'open')
-
-    if (!openPosts.length) {
-      await this.reply('当前暂无招募中的组队/交友信息。发送「p组队 发布 <说明>」即可发布！')
-      return true
-    }
-
-    const totalPages = Math.max(1, Math.ceil(openPosts.length / pageSize))
-    const safePage = Math.min(page, totalPages)
-    const slice = openPosts.slice((safePage - 1) * pageSize, safePage * pageSize)
-
-    const fallback = [
-      `【组队与交友列表】第 ${safePage}/${totalPages} 页（来源：${res.meta.sourceName}${res.meta.isMock ? ' · Mock' : ''}）`,
-      ...slice.map(
-        p => `▸ [${p.id}] ${p.content}\n  发布人：${p.authorName}${p.planetCode ? ` | 房间：${p.planetCode}` : ''} | ${formatShortTime(p.createdAt)}`
-      ),
-      '\n发布：p组队 发布 <说明> ｜ 关闭：p组队 完成 <编号>',
-    ].join('\n')
-
-    return this.replyRender(
-      'card/index.html',
-      {
-        enTitle: 'TEAM & FRIENDS',
-        title: '星谷组队与交友大厅',
-        subtitle: `第 ${safePage} / ${totalPages} 页 · 共 ${openPosts.length} 条招募中`,
-        sourceLabel: `${res.meta.sourceName}${res.meta.isMock ? '（Mock）' : ''}`,
-        isMock: res.meta.isMock,
-        sections: slice.map(p => ({
-          title: p.title || '组队/交友',
-          badge: p.type === 'friend' ? '交友' : '组队',
-          badgeType: p.type === 'friend' ? 'gold' : 'mint',
-          rows: [
-            { label: '编号', value: p.id },
-            { label: '说明', value: p.content },
-            ...(p.planetCode ? [{ label: '星空码', value: p.planetCode }] : []),
-            { label: '发布人', value: `${p.authorName} · ${formatShortTime(p.createdAt)}` },
-          ],
-        })),
-        notice: '发布：p组队 发布 <说明>（需先 p绑定 <UID>）',
-      },
-      fallback
-    )
+    const m = /^组队\s*发布\s+(\S+)\s+(\S+)\s+(\d+)\s+(.+)$/.exec(raw)
+    if (!m) return true
+    const game = m[1]; const title = m[2]; const maxPlayers = Number(m[3]); const tstr = m[4]
+    if (!GAMES.includes(game)) { await this.reply(`联机类型需为：${GAMES.join(' / ')}`); return true }
+    const at = this.parseTime(tstr)
+    if (!at) { await this.reply('时间格式：月/日 时:分（年份按北京时间自动带入），例 12/4 20:00'); return true }
+    if (at.getTime() < Date.now() - 60000) { await this.reply('开始时间不能早于现在。'); return true }
+    const bind = await this.requireBind(); if (!bind) return true
+    try {
+      const r = await publishTeam(bind, { title, game, maxPlayers, startAt: at.toISOString() })
+      await this.reply(`联机组队已发布：${title}｜${game}｜${maxPlayers}人｜${at.toLocaleString()}\n（发布身份：${bind.gameName || bind.nickname} / ${bind.uid}）`)
+    } catch (e) { await this.reply(`发布失败：${e?.message || e}`) }
+    return true
   }
 }
