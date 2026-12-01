@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import _ from 'lodash';
 import settings from '../settings.js';
-import { BBS_API, HYG_GAME_BIZ_CN, HYG_GAME_BIZ_OS, HYG_SERVER_CN, NEW_URL, OLD_URL, OS_ACCOUNT_API, OS_HOST, OS_PUBLIC_DATA_API, OS_RECORD_HOST, PUBLIC_DATA_API, } from './api.js';
+import { BBS_API, HYG_BBS_FORUM_OFFICIAL, HYG_BBS_GIDS, HYG_GAME_BIZ_CN, HYG_GAME_BIZ_OS, HYG_SERVER_CN, NEW_URL, OLD_URL, OS_ACCOUNT_API, OS_HOST, OS_PUBLIC_DATA_API, OS_RECORD_HOST, PUBLIC_DATA_API, } from './api.js';
 function generateSeed(length = 19) {
     const chars = '0123456789abcdef';
     let out = '';
@@ -50,7 +50,12 @@ export default class HygApiTool {
             },
             bbsForumPosts: {
                 url: `${this.hostBbs || `${BBS_API}/`}post/wapi/getForumPostList`,
-                query: `forum_id=0&gids=0&is_good=false&is_hot=false&page_size=10&sort_type=1`,
+                query: `forum_id=${HYG_BBS_FORUM_OFFICIAL}&gids=${HYG_BBS_GIDS}&is_good=false&is_hot=false&page_size=10&sort_type=1`,
+                noDs: true,
+            },
+            bbsHomeNew: {
+                url: `${this.hostBbs || `${BBS_API}/`}apihub/api/home/new`,
+                query: `gids=${HYG_BBS_GIDS}&parts=1%2C3%2C4&device=OnePlus%20IN2025&cpu=placeholder&version=3`,
                 noDs: true,
             },
             hygIndex: {

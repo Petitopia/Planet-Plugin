@@ -1,4 +1,5 @@
 import MysHygApi from '../../mysapi.js';
+import { HYG_BBS_FORUM_MARKET, HYG_BBS_FORUM_OFFICIAL, HYG_BBS_GIDS } from '../../mysapi/api.js';
 import { BackoffTracker } from '../../../utils/http.js';
 const MOCK_NEWS = [
     {
@@ -50,8 +51,10 @@ const MOCK_CODES = [
     },
 ];
 class DefaultMockMiyousheClient {
-    async fetchNews(limit = 5) {
-        return MOCK_NEWS.slice(0, limit);
+    async fetchNews(limit = 5, options = {}) {
+        const kind = options.kind || 'all';
+        const filtered = kind === 'all' ? MOCK_NEWS : MOCK_NEWS.filter(n => n.kind === kind);
+        return (filtered.length ? filtered : MOCK_NEWS).slice(0, limit);
     }
     async fetchCodes() {
         return MOCK_CODES;
@@ -88,56 +91,189 @@ class DefaultMockMiyousheClient {
         };
     }
 }
+function cleanPostSummary(raw, maxLen = 140) {
+    const text = String(raw ?? '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (!text)
+        return '点击原文链接查看详细内容';
+    return text.length > maxLen ? `${text.slice(0, maxLen)}…` : text;
+}
+function parseTimestampIso(raw) {
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num <= 0)
+        return new Date().toISOString();
+    const ms = num > 1e12 ? num : num * 1000;
+    return new Date(ms).toISOString();
+}
+function classifyPostKind(title, isOfficial, fallbackKind) {
+    if (isOfficial)
+        return 'official';
+    if (/攻略|指南|汇总|教学|图鉴|教程/.test(title))
+        return 'guide';
+    return fallbackKind;
+}
 export class HygMiyousheClient {
     api;
     forumId;
+    marketForumId;
     gids;
     enableReservedEndpoints;
     fallback = new DefaultMockMiyousheClient();
     constructor(options = {}) {
         this.api = new MysHygApi(options.uid || '0', options.cookie || '', options);
-        this.forumId = options.forumId ?? 0;
-        this.gids = options.gids ?? 0;
+        this.forumId = options.forumId ?? HYG_BBS_FORUM_OFFICIAL;
+        this.marketForumId = options.marketForumId ?? HYG_BBS_FORUM_MARKET;
+        this.gids = options.gids ?? HYG_BBS_GIDS;
         this.enableReservedEndpoints = Boolean(options.enableReservedEndpoints);
     }
     getMysApi() {
         return this.api;
     }
-    async fetchNews(limit = 5) {
-        if (!this.forumId && !this.gids) {
-            return this.fallback.fetchNews(limit);
-        }
+    mapForumPost(item, idx, originLabel, defaultKind) {
+        const post = item?.post || item;
+        const postId = String(post?.post_id || idx);
+        const title = String(post?.subject || '米游社动态').trim();
+        const isOfficial = Boolean(item?.is_official ||
+            item?.user?.certification?.type === 1 ||
+            Number(post?.f_forum_id) === HYG_BBS_FORUM_OFFICIAL);
+        const cover = String(post?.cover || (Array.isArray(post?.images) && post.images[0]) || '').trim();
+        const stat = item?.stat || {};
+        return {
+            id: `mys-hyg-${postId}`,
+            title,
+            summary: cleanPostSummary(post?.content || post?.describe),
+            url: `https://www.miyoushe.com/planet/article/${postId}`,
+            kind: classifyPostKind(title, isOfficial, defaultKind),
+            origin: originLabel,
+            publishedAt: parseTimestampIso(post?.created_at),
+            ...(cover ? { cover } : {}),
+            ...(item?.user?.nickname ? { author: String(item.user.nickname) } : {}),
+            ...(typeof stat.view_num === 'number' ? { viewCount: stat.view_num } : {}),
+            ...(typeof stat.like_num === 'number' ? { likeCount: stat.like_num } : {}),
+            ...(typeof stat.reply_num === 'number' ? { replyCount: stat.reply_num } : {}),
+            isMock: false,
+        };
+    }
+    async fetchForumPosts(forumId, opts) {
         const res = await this.api.getData('bbsForumPosts', {
             query: {
-                forum_id: this.forumId,
+                forum_id: forumId,
                 gids: this.gids,
-                is_good: false,
-                is_hot: false,
-                page_size: limit,
+                is_good: Boolean(opts.isGood),
+                is_hot: Boolean(opts.isHot),
+                page_size: opts.pageSize ?? 10,
                 sort_type: 1,
             },
         });
         const list = Array.isArray(res?.data?.list) ? res.data.list : [];
-        if (list.length === 0) {
-            return [];
-        }
-        return list.slice(0, limit).map((item, idx) => {
-            const post = item?.post || item;
-            const postId = String(post?.post_id || idx);
-            const createdAt = post?.created_at
-                ? new Date(Number(post.created_at) * 1000).toISOString()
-                : new Date().toISOString();
+        return list.map((item, idx) => this.mapForumPost(item, idx, opts.originLabel, opts.defaultKind));
+    }
+    async fetchHomeOfficial() {
+        const res = await this.api.getData('bbsHomeNew', {
+            query: {
+                gids: this.gids,
+                parts: '1,3,4',
+                device: 'OnePlus IN2025',
+                cpu: 'placeholder',
+                version: '3',
+            },
+        });
+        const officialList = Array.isArray(res?.data?.official?.data) ? res.data.official.data : [];
+        return officialList.map((item, idx) => {
+            const postId = String(item?.post_id || idx);
+            const cover = String(item?.image_url || item?.image?.url || '').trim();
             return {
                 id: `mys-hyg-${postId}`,
-                title: String(post?.subject || '米游社动态'),
-                summary: String(post?.content || post?.describe || '').slice(0, 140),
+                title: String(item?.title || '星布谷地官方公告').trim(),
+                summary: item?.label ? `米游社星布谷地官方${item.label}，点击原文查看完整内容` : '点击原文链接查看详细内容',
                 url: `https://www.miyoushe.com/planet/article/${postId}`,
-                kind: item?.is_official ? 'official' : 'hot',
-                origin: '米游社 hyg_cn 版区',
-                publishedAt: createdAt,
+                kind: 'official',
+                origin: '米游社官方版区',
+                publishedAt: parseTimestampIso(item?.date),
+                ...(cover ? { cover } : {}),
+                ...(item?.label ? { label: String(item.label) } : {}),
+                ...(item?.is_top ? { isTop: true } : {}),
+                author: '星布谷地',
                 isMock: false,
             };
         });
+    }
+    async fetchNews(limit = 10, options = {}) {
+        if (!this.forumId && !this.gids) {
+            return this.fallback.fetchNews(limit);
+        }
+        const kind = options.kind || 'all';
+        if (kind === 'hot' || kind === 'guide') {
+            const items = await this.fetchForumPosts(this.marketForumId, {
+                isHot: kind === 'hot',
+                isGood: kind === 'guide',
+                pageSize: limit,
+                originLabel: '米游社星空街市',
+                defaultKind: kind,
+            });
+            return items.slice(0, limit);
+        }
+        const tasks = [
+            this.fetchForumPosts(this.forumId, {
+                pageSize: limit,
+                originLabel: '米游社官方版区',
+                defaultKind: 'official',
+            }),
+            this.fetchHomeOfficial(),
+        ];
+        if (kind === 'all' && this.marketForumId) {
+            tasks.push(this.fetchForumPosts(this.marketForumId, {
+                isHot: true,
+                pageSize: Math.max(4, Math.ceil(limit / 2)),
+                originLabel: '米游社星空街市',
+                defaultKind: 'hot',
+            }));
+        }
+        const settled = await Promise.allSettled(tasks);
+        const forumOfficial = settled[0].status === 'fulfilled' ? settled[0].value : [];
+        const homeOfficial = settled[1].status === 'fulfilled' ? settled[1].value : [];
+        const marketHot = settled[2]?.status === 'fulfilled' ? settled[2].value : [];
+        if (settled.every(r => r.status === 'rejected')) {
+            throw settled[0].reason;
+        }
+        const merged = new Map();
+        for (const item of forumOfficial) {
+            merged.set(item.id, item);
+        }
+        for (const item of homeOfficial) {
+            const existing = merged.get(item.id);
+            if (existing) {
+                merged.set(item.id, {
+                    ...existing,
+                    label: item.label || existing.label,
+                    isTop: item.isTop || existing.isTop,
+                    cover: existing.cover || item.cover,
+                });
+            }
+            else {
+                merged.set(item.id, item);
+            }
+        }
+        for (const item of marketHot) {
+            if (!merged.has(item.id)) {
+                merged.set(item.id, item);
+            }
+        }
+        return Array.from(merged.values())
+            .sort((a, b) => {
+            if (Boolean(a.isTop) !== Boolean(b.isTop))
+                return a.isTop ? -1 : 1;
+            if (kind === 'all' && a.kind !== b.kind) {
+                if (a.kind === 'official')
+                    return -1;
+                if (b.kind === 'official')
+                    return 1;
+            }
+            return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+        })
+            .slice(0, limit);
     }
     async fetchCodes() {
         return this.fallback.fetchCodes();
@@ -187,42 +323,48 @@ export function createHygMiyousheClient(options = {}) {
 export class MiyousheAdapter {
     id = 'miyoushe';
     writable = false;
-    client = new DefaultMockMiyousheClient();
+    client = createHygMiyousheClient();
     backoff = new BackoffTracker(30 * 60 * 1000, 4 * 60 * 60 * 1000);
-    lastNewsCache = [];
+    lastNewsCache = new Map();
     setClient(client) {
         this.client = client;
         this.backoff.reset();
+        this.lastNewsCache.clear();
     }
     resetClient() {
         this.client = new DefaultMockMiyousheClient();
         this.backoff.reset();
+        this.lastNewsCache.clear();
     }
-    async getNews(ctx) {
+    async getNews(ctx, options = {}) {
         const isMockClient = this.client instanceof DefaultMockMiyousheClient;
+        const cacheKey = options.kind || 'all';
+        const cached = this.lastNewsCache.get(cacheKey) || [];
         if (!isMockClient) {
             const gate = this.backoff.canRun();
-            if (!gate.allowed && this.lastNewsCache.length > 0) {
-                return this.lastNewsCache;
+            if (!gate.allowed && cached.length > 0) {
+                return cached;
             }
         }
         try {
-            const items = await this.client.fetchNews(10);
+            const items = await this.client.fetchNews(options.limit ?? 10, options);
             if (!isMockClient) {
                 this.backoff.recordSuccess();
             }
-            this.lastNewsCache = items;
+            if (items.length > 0) {
+                this.lastNewsCache.set(cacheKey, items);
+            }
             return items;
         }
         catch (err) {
             if (!isMockClient) {
                 this.backoff.recordFailure();
             }
-            if (this.lastNewsCache.length > 0) {
-                return this.lastNewsCache;
+            if (cached.length > 0) {
+                return cached;
             }
             if (ctx.config.reserved) {
-                return new DefaultMockMiyousheClient().fetchNews(10);
+                return new DefaultMockMiyousheClient().fetchNews(options.limit ?? 10, options);
             }
             throw err;
         }

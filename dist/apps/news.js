@@ -12,17 +12,27 @@ registerHelpModule({
     items: [
         {
             title: '米游社资讯',
-            desc: '查看米游社 planet 版区最新公告、攻略与热帖，支持群订阅推送',
-            commands: ['资讯', '公告', '资讯订阅'],
+            desc: '查看米游社星布谷地最新官方公告、攻略与热帖，支持群订阅推送',
+            commands: ['资讯', '公告', '热帖', '攻略帖', '资讯订阅'],
         },
     ],
 });
 const pushedNewsIds = new Set();
+const KIND_META = {
+    official: { label: '官方公告', badgeType: 'gold' },
+    guide: { label: '精品攻略', badgeType: 'mint' },
+    hot: { label: '社区热帖', badgeType: 'blue' },
+};
+function formatStatCount(n) {
+    if (typeof n !== 'number' || !Number.isFinite(n))
+        return '';
+    return n >= 10000 ? `${(n / 10000).toFixed(1)}w` : String(n);
+}
 export class News extends PlanetPlugin {
     constructor() {
         super({
             name: '[Planet-Plugin]News',
-            dsc: '星布谷地米游社公告/攻略/热帖推送（预留适配）',
+            dsc: '星布谷地米游社公告/攻略/热帖抓取与展示',
             event: 'message',
             priority: _.get(settings.getConfig('priority'), 'news', 70),
             rule: [
@@ -31,7 +41,7 @@ export class News extends PlanetPlugin {
                     fnc: 'toggleNewsSub',
                 },
                 {
-                    reg: `${rulePrefix}\\s*(资讯|公告|热帖)$`,
+                    reg: `${rulePrefix}\\s*(资讯|(?:官方)?公告|(?:社区)?热帖|攻略帖)$`,
                     fnc: 'queryNews',
                 },
             ],
@@ -45,38 +55,75 @@ export class News extends PlanetPlugin {
             },
         ];
     }
+    resolveQueryOptions() {
+        const raw = this.parseMsgPrefix();
+        if (/公告/.test(raw)) {
+            return {
+                kind: 'official',
+                title: '星布谷地官方公告',
+                subtitle: '来源：米游社星布谷地官方版区 (gids=10, forum=949)',
+            };
+        }
+        if (/热帖/.test(raw)) {
+            return {
+                kind: 'hot',
+                title: '星布谷地社区热帖',
+                subtitle: '来源：米游社星空街市热门讨论 (gids=10, forum=950)',
+            };
+        }
+        if (/攻略/.test(raw)) {
+            return {
+                kind: 'guide',
+                title: '星布谷地精品攻略',
+                subtitle: '来源：米游社星空街市加精内容 (gids=10, forum=950)',
+            };
+        }
+        return {
+            kind: 'all',
+            title: '星布谷地公告与社区资讯',
+            subtitle: '来源：米游社星布谷地版区 · 支持「p公告」「p热帖」「p攻略帖」分类查看',
+        };
+    }
     async queryNews() {
-        const res = await sourceManager.queryFirst('news', (adapter, ctx) => adapter.getNews?.(ctx));
-        const list = (res.data || []).slice(0, 5);
+        const queryOpts = this.resolveQueryOptions();
+        const res = await sourceManager.queryFirst('news', (adapter, ctx) => adapter.getNews?.(ctx, { kind: queryOpts.kind, limit: 6 }));
+        const list = (res.data || []).slice(0, 6);
         if (!list.length) {
-            await this.reply('暂未获取到最新资讯（米游社接口预留中）。');
+            await this.reply('暂未获取到最新资讯，请稍后再试。');
             return true;
         }
-        const kindLabel = {
-            official: '官方公告',
-            guide: '精品攻略',
-            hot: '社区热帖',
-        };
+        const isMock = Boolean(res.meta.isMock || list.every(n => n.isMock));
         const fallback = [
-            `【星布谷地资讯速递】（来源：${res.meta.sourceName}${res.meta.isMock ? ' · 预留Mock' : ''}）`,
-            ...list.map(n => `▸ [${kindLabel[n.kind] || '资讯'}] ${n.title}\n  摘要：${n.summary}\n  链接：${n.url}（${n.origin} · ${formatShortTime(n.publishedAt)}）`),
+            `【${queryOpts.title}】（来源：${res.meta.sourceName}${isMock ? ' · Mock兜底' : ''}）`,
+            ...list.map(n => {
+                const meta = KIND_META[n.kind] || { label: '资讯', badgeType: 'mint' };
+                return `▸ [${meta.label}] ${n.title}\n  摘要：${n.summary}\n  链接：${n.url}（${n.origin} · ${formatShortTime(n.publishedAt)}）`;
+            }),
         ].join('\n');
-        return this.replyRender('card/index.html', {
+        return this.replyRender('news/index.html', {
             enTitle: 'PLANET NEWS',
-            title: '星布谷地公告与社区资讯',
-            subtitle: '来源：米游社 planet 版区（当前接口预留，支持一键替换真实 Client）',
-            sourceLabel: `${res.meta.sourceName}${res.meta.isMock ? '（Mock）' : ''}`,
-            isMock: res.meta.isMock,
-            sections: list.map(n => ({
-                title: n.title,
-                badge: kindLabel[n.kind] || '资讯',
-                badgeType: n.kind === 'official' ? 'gold' : 'mint',
-                rows: [
-                    { label: '摘要', value: n.summary },
-                    { label: '来源标注', value: `${n.origin} · ${formatShortTime(n.publishedAt)}` },
-                    { label: '原文链接', value: n.url },
-                ],
-            })),
+            title: queryOpts.title,
+            subtitle: queryOpts.subtitle,
+            sourceLabel: `${res.meta.sourceName}${isMock ? '（Mock）' : ''}`,
+            isMock,
+            items: list.map(n => {
+                const meta = KIND_META[n.kind] || { label: '资讯', badgeType: 'mint' };
+                const stats = [];
+                if (typeof n.viewCount === 'number')
+                    stats.push(`浏览 ${formatStatCount(n.viewCount)}`);
+                if (typeof n.likeCount === 'number')
+                    stats.push(`点赞 ${formatStatCount(n.likeCount)}`);
+                if (typeof n.replyCount === 'number')
+                    stats.push(`评论 ${formatStatCount(n.replyCount)}`);
+                return {
+                    ...n,
+                    badge: n.label || meta.label,
+                    badgeType: meta.badgeType,
+                    publishedText: formatShortTime(n.publishedAt),
+                    statsText: stats.join(' · '),
+                };
+            }),
+            notice: '发送「p资讯订阅」可在本群开启/关闭米游社官方公告定时推送。',
         }, fallback);
     }
     async toggleNewsSub() {
@@ -104,18 +151,19 @@ export class News extends PlanetPlugin {
         const groups = settings.getConfig('subscribe').newsGroups || [];
         if (!groups.length || typeof Bot === 'undefined')
             return;
-        const res = await sourceManager.queryFirst('news', (adapter, ctx) => adapter.getNews?.(ctx));
+        const res = await sourceManager.queryFirst('news', (adapter, ctx) => adapter.getNews?.(ctx, { kind: 'official', limit: 5 }));
         const items = (res.data || []).sort((a, b) => (a.kind === 'official' ? -1 : b.kind === 'official' ? 1 : 0));
         const fresh = items.find(n => !pushedNewsIds.has(n.id));
         if (!fresh)
             return;
         pushedNewsIds.add(fresh.id);
-        const msg = [
+        const text = [
             `【星布谷地资讯推送 · ${fresh.origin}】`,
             fresh.title,
             fresh.summary,
             `原文链接：${fresh.url}`,
         ].join('\n');
+        const msg = fresh.cover && typeof segment !== 'undefined' ? [segment.image(fresh.cover), text] : text;
         for (const gid of groups) {
             try {
                 await Bot.pickGroup(Number(gid) || gid)?.sendMsg(msg);

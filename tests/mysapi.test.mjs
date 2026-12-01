@@ -166,3 +166,88 @@ test('HygMiyousheClient integrates with MiyousheAdapter via custom fetcher', asy
 
   miyousheAdapter.resetClient()
 })
+
+test('HygMiyousheClient defaults to gids=10 / forumId=949 and merges home/new + forum posts', async () => {
+  const seenUrls = []
+  const client = new HygMiyousheClient({
+    fetcher: async url => {
+      seenUrls.push(url)
+      if (url.includes('apihub/api/home/new')) {
+        return {
+          retcode: 0,
+          message: 'OK',
+          data: {
+            official: {
+              forum_id: 949,
+              data: [
+                {
+                  post_id: '79872954',
+                  title: '《星布谷地》公测常见问题说明',
+                  date: '1796086819',
+                  label: '公告',
+                  is_top: true,
+                  image_url: 'https://upload-bbs.miyoushe.com/top.png',
+                },
+              ],
+            },
+          },
+        }
+      }
+      if (url.includes('forum_id=950')) {
+        return {
+          retcode: 0,
+          message: 'OK',
+          data: {
+            list: [
+              {
+                post: {
+                  post_id: '79881916',
+                  f_forum_id: 950,
+                  subject: '星空街市互助热帖',
+                  content: '欢迎来互助',
+                  created_at: 1796102589,
+                },
+                user: { nickname: '旅人A', certification: { type: 0 } },
+                stat: { view_num: 1200, like_num: 45, reply_num: 18 },
+              },
+            ],
+          },
+        }
+      }
+      return {
+        retcode: 0,
+        message: 'OK',
+        data: {
+          list: [
+            {
+              post: {
+                post_id: '79872954',
+                f_forum_id: 949,
+                subject: '《星布谷地》公测常见问题说明',
+                content: '<p>公测FAQ内容摘要</p>',
+                created_at: 1796086819,
+                cover: 'https://upload-bbs.miyoushe.com/cover.png',
+              },
+              user: { nickname: '星布谷地', certification: { type: 1 } },
+              stat: { view_num: 99999, like_num: 2000, reply_num: 300 },
+            },
+          ],
+        },
+      }
+    },
+  })
+
+  const all = await client.fetchNews(5)
+  assert.ok(seenUrls.some(u => u.includes('gids=10') && u.includes('forum_id=949')))
+  assert.ok(seenUrls.some(u => u.includes('apihub/api/home/new')))
+  assert.equal(all.length, 2)
+  assert.equal(all[0].id, 'mys-hyg-79872954')
+  assert.equal(all[0].isTop, true)
+  assert.equal(all[0].label, '公告')
+  assert.equal(all[0].summary, '公测FAQ内容摘要')
+  assert.equal(all[1].kind, 'hot')
+
+  const hotOnly = await client.fetchNews(5, { kind: 'hot' })
+  assert.equal(hotOnly.length, 1)
+  assert.equal(hotOnly[0].id, 'mys-hyg-79881916')
+})

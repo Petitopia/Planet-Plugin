@@ -74,21 +74,21 @@ items:
     description: 英文菜谱交叉校验与补集数据源
   miyoushe:
     id: miyoushe
-    name: 米游社 Planet 版区（预留/Mock）
+    name: 米游社星布谷地版区
     enabled: true
-    priority: 50
+    priority: 75
     baseUrl: https://bbs-api.miyoushe.com
     token: ""
     timeoutMs: 8000
     cacheTtlSec: 1800
-    reserved: true
-    isMock: true
+    reserved: false
+    isMock: false
     domains:
       - news
       - codes
       - gacha
       - account
-    description: 米游社官方接口尚未开放，当前预留适配器接口并使用 Mock 数据响应
+    description: 米游社星布谷地（gids=10）官方公告与星空街市社区资讯实时抓取
   mock:
     id: mock
     name: 本地 Mock 模拟源
