@@ -4,7 +4,8 @@ import { registerHelpModule } from '../lib/helpRegistry.js'
 import { PlanetPlugin } from '../lib/plugin.js'
 import settings from '../lib/settings.js'
 import { sourceManager } from '../lib/sources/manager.js'
-import { submitGiantRanking } from '../model/community.js'
+import { submitRanking } from '../lib/siteApi.js'
+import { getCreatures } from '../lib/planetData.js'
 import { resolveAlias } from '../utils/fuzzy.js'
 
 registerHelpModule({
@@ -70,17 +71,15 @@ export class Ranking extends PlanetPlugin {
 
     const actorName = this.e.sender?.card || this.e.sender?.nickname || bind.nickname || `UID:${bind.uid}`
 
-    const res = await submitGiantRanking({
-      rawSpecies: species,
-      sizeCm,
-      catchCount,
-      imageUrl: images[0],
-      actorQq: String(this.e.user_id),
-      actorName,
-      groupId: this.e.group_id ? String(this.e.group_id) : undefined,
-    })
-
-    await this.reply(res.message)
+    try {
+      const cre = getCreatures().find(c => c.name === species || c.name.includes(species))
+      const catMap = { 水生生物: '鱼类', 海岸生物: '海岸生物', 陆地生物: '昆虫' }
+      const category = cre ? (catMap[cre.subcategory] || '鱼类') : '鱼类'
+      await submitRanking(bind, species, sizeCm, catchCount, images[0], { category, itemCategory: category })
+      await this.reply(`已提交巨物排行：${species} ${sizeCm}cm（捕获 ${catchCount} 次，已附截图），站点审核后上榜。`)
+    } catch (e) {
+      await this.reply(`提交失败：${e?.message || e}`)
+    }
     return true
   }
 

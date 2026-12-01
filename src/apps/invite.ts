@@ -1,12 +1,12 @@
+// @ts-nocheck
 import _ from 'lodash'
-import { formatShortTime, rulePrefix } from '../lib/common.js'
-import { PlanetButtons } from '../lib/buttons.js'
+import { rulePrefix } from '../lib/common.js'
 import { registerHelpModule } from '../lib/helpRegistry.js'
-import { isOfficialPlanetUrl } from '../lib/safety.js'
 import { PlanetPlugin } from '../lib/plugin.js'
 import settings from '../lib/settings.js'
-import { sourceManager } from '../lib/sources/manager.js'
-import { publishInviteCode } from '../model/community.js'
+import { getInvites, publishInvite } from '../lib/siteApi.js'
+
+const N = 5
 
 registerHelpModule({
   id: 'community',
@@ -14,173 +14,64 @@ registerHelpModule({
   icon: '🌌',
   priority: 40,
   items: [
-    {
-      title: '邀请码互助',
-      desc: '获取可用官方链接邀请码，或发布/管理自己的邀请码',
-      commands: ['邀请码', '邀请码 发布 <shareCode>'],
-      needBind: true,
-    },
+    { title: '邀请码互助', desc: '随机展示各邀请活动的邀请码（置顶必出），或分享自己的', commands: ['邀请码', '邀请码 <邀请码链接>'] },
   ],
 })
 
 export class Invite extends PlanetPlugin {
   constructor() {
     super({
-      name: '[Planet-Plugin]Invite',
-      dsc: '星布谷地邀请码发布与分享',
-      event: 'message',
+      name: '[Planet-Plugin]Invite', dsc: '星光小站邀请码互助', event: 'message',
       priority: _.get(settings.getConfig('priority'), 'invite', 70),
       rule: [
-        {
-          reg: `${rulePrefix}\\s*邀请码\\s+发布(?:\\s+(\\S+))?$`,
-          fnc: 'publish',
-        },
-        {
-          reg: `${rulePrefix}\\s*邀请码\\s+(下架|删除)\\s+(\\S+)$`,
-          fnc: 'remove',
-        },
-        {
-          reg: `${rulePrefix}\\s*邀请码\\s+置顶\\s+(\\S+)$`,
-          fnc: 'pin',
-        },
-        {
-          reg: `${rulePrefix}\\s*邀请码$`,
-          fnc: 'list',
-        },
+        { reg: `${rulePrefix}\\s*邀请码\\s+(\\S+)$`, fnc: 'share' },
+        { reg: `${rulePrefix}\\s*邀请码$`, fnc: 'list' },
       ],
     })
   }
 
-  async publish() {
-    const bind = await this.requireBind()
-    if (!bind) return true
-
-    const raw = this.parseMsgPrefix()
-    const match = /^邀请码\s+发布(?:\s+(\S+))?$/.exec(raw)
-    const code = (match?.[1] || bind.starCode || '').trim()
-    if (!code) {
-      await this.reply('请提供邀请码（例：p邀请码 发布 AB12CD34），或先使用「p绑定星空码 <码>」绑定后免输入发布。')
-      return true
-    }
-    const actorName = this.e.sender?.card || this.e.sender?.nickname || bind.nickname || `UID:${bind.uid}`
-
-    const res = await publishInviteCode({
-      code,
-      actorQq: String(this.e.user_id),
-      actorName,
-      groupId: this.e.group_id ? String(this.e.group_id) : undefined,
-    })
-
-    if (!res.ok || !res.invite) {
-      await this.reply(res.message)
-      return true
-    }
-
-    const buttons = new PlanetButtons(this.e).revoke('下架该邀请码', `邀请码 下架 ${res.invite.code}`)
-    return this.replyRender(
-      'card/index.html',
-      {
-        enTitle: 'INVITE CODE',
-        title: '邀请码上架成功',
-        subtitle: `shareCode：${res.invite.code}`,
-        sourceLabel: res.meta?.sourceName || '社区数据源',
-        isMock: res.meta?.isMock,
-        sections: [
-          {
-            title: '邀请码卡片',
-            badge: '已校验官方域名',
-            badgeType: 'mint',
-            rows: [
-              { label: '邀请码', value: res.invite.code },
-              { label: '官方跳转', value: res.invite.url },
-              { label: '发布人', value: `${res.invite.authorName}（UID ${bind.uid}）` },
-            ],
-          },
-        ],
-        notice: '仅支持官方 planet.mihoyo.com / mhyurl.cn 链接，严禁第三方跳转。',
-      },
-      res.message,
-      buttons
-    )
-  }
-
-  async remove() {
-    const raw = this.parseMsgPrefix()
-    const match = /^邀请码\s+(?:下架|删除)\s+(\S+)$/.exec(raw)
-    const codeOrId = match?.[1] || ''
-    const isAdmin = this.isGroupAdminOrMaster()
-    const actorQq = String(this.e.user_id)
-
-    const res = await sourceManager.mutate('invites', (adapter, ctx) =>
-      adapter.removeInvite?.(codeOrId, actorQq, isAdmin, ctx)
-    )
-    if (!res.ok || !res.data?.ok) {
-      await this.reply(res.data?.reason || res.error || `下架失败：未找到 ${codeOrId}`)
-      return true
-    }
-    await this.reply(`已下架邀请码 ${codeOrId.toUpperCase()}。`)
-    return true
-  }
-
-  async pin() {
-    if (!this.isGroupAdminOrMaster()) {
-      await this.reply('仅管理员可置顶邀请码。')
-      return true
-    }
-    const raw = this.parseMsgPrefix()
-    const match = /^邀请码\s+置顶\s+(\S+)$/.exec(raw)
-    const codeOrId = match?.[1] || ''
-    const res = await sourceManager.mutate('invites', (adapter, ctx) =>
-      adapter.pinInvite?.(codeOrId, ctx)
-    )
-    if (!res.ok || !res.data?.ok) {
-      await this.reply(res.data?.reason || res.error || `置顶失败：未找到 ${codeOrId}`)
-      return true
-    }
-    await this.reply(`已置顶邀请码 ${codeOrId.toUpperCase()}。`)
-    return true
-  }
-
   async list() {
-    const res = await sourceManager.queryFirst('invites', (adapter, ctx) => adapter.getInvites?.(ctx))
-    const validList = (res.data || [])
-      .filter(i => i.status === 'active' && isOfficialPlanetUrl(i.url))
-      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAt.localeCompare(a.createdAt))
-
-    if (!validList.length) {
-      await this.reply('当前暂无可用邀请码。发送「p邀请码 发布 <shareCode>」即可分享你的邀请码！')
-      return true
+    let data
+    try { data = await getInvites() } catch (e) { await this.reply(`读取邀请码失败：${e?.message || e}`); return true }
+    const items = data.items || []
+    if (!items.length) { await this.reply('暂无邀请码。'); return true }
+    // 活动 key -> 中文名
+    const labelMap: Record<string, string> = {}
+    for (const a of (data.activities || [])) { if (a && a.key) labelMap[a.key] = a.label || a.name || a.key }
+    // 按活动分组，置顶必出，其余随机
+    const groups = _.groupBy(items, i => i.activity || 'star_gift')
+    const rows = []
+    const lines = []
+    for (const [act, arr] of Object.entries(groups)) {
+      const label = labelMap[act] || act
+      const pinned = arr.filter((i: any) => i.pinned)
+      const others = _.shuffle(arr.filter((i: any) => !i.pinned)).slice(0, Math.max(0, N - pinned.length))
+      const pick = [...pinned, ...others]
+      rows.push({ name: label, meta: `${pick.length} 个（置顶${pinned.length}）`, img: null })
+      pick.forEach((i: any) => lines.push(`[${label}] ${i.code}${i.pinned ? '（置顶）' : ''}  ${i.url || ''}`))
     }
+    const actTitle = (data.activities || []).map((a: any) => a.label || a.key).join('、')
+    const fb = [`【邀请码互助】${actTitle ? '活动：' + actTitle : ''}`, ...lines].join('\n')
+    return this.replyRender('card/index.html', {
+      banner: { kind: 'brand' },
+      enTitle: 'INVITE', title: '邀请码互助', subtitle: '置顶优先 + 随机', sourceLabel: '星光小站',
+      sections: [{ title: '邀请码', badge: `${lines.length} 个`, badgeType: 'mint', rows: lines.map(l => ({ label: '码', value: l })) }],
+    }, fb)
+  }
 
-    const top = validList.slice(0, 6)
-    const fallback = [
-      `【星布谷地可用邀请码】（来源：${res.meta.sourceName}${res.meta.isMock ? ' · Mock' : ''}）`,
-      ...top.map(
-        i => `▸ ${i.pinned ? '[置顶] ' : ''}${i.code}  (${i.authorName} · ${formatShortTime(i.createdAt)})\n  官方链接：${i.url}`
-      ),
-      '\n上架：p邀请码 发布 <shareCode>',
-    ].join('\n')
-
-    return this.replyRender(
-      'card/index.html',
-      {
-        enTitle: 'INVITE SHARE',
-        title: '星空邀请码互助池',
-        subtitle: `展示最新 ${top.length} 条（仅保留官方跳转链接）`,
-        sourceLabel: `${res.meta.sourceName}${res.meta.isMock ? '（Mock）' : ''}`,
-        isMock: res.meta.isMock,
-        sections: top.map(i => ({
-          title: `邀请码：${i.code}`,
-          badge: i.pinned ? '置顶' : '有效',
-          badgeType: i.pinned ? 'gold' : 'mint',
-          rows: [
-            { label: '官方链接', value: i.url },
-            { label: '分享人', value: `${i.authorName} · ${formatShortTime(i.createdAt)}` },
-          ],
-        })),
-        notice: '请点击官方域名链接参与活动，谨防非官方仿冒站点。',
-      },
-      fallback
-    )
+  async share() {
+    const raw = this.parseMsgPrefix()
+    const m = /^邀请码\s+(\S+)$/.exec(raw)
+    const s = (m?.[1] || '').trim()
+    if (!s) return true
+    let code = s; let url = s
+    const mc = /(?:shareCode|m_code)=([A-Za-z0-9]+)/.exec(s)
+    if (mc) { code = mc[1]; url = s }
+    else if (!/^https?:/.test(s)) { url = `https://planet.mihoyo.com/?shareCode=${encodeURIComponent(s)}` }
+    try {
+      await publishInvite(code, 'star_gift', url)
+      await this.reply(`邀请码已分享到星光小站：${code}\n${url}`)
+    } catch (e) { await this.reply(`分享失败：${e?.message || e}`) }
+    return true
   }
 }

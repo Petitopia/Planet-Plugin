@@ -296,22 +296,7 @@ export class MockAdapter implements SourceAdapter {
   }
 
   async getCodes(): Promise<Planet.RedeemCode[]> {
-    return [
-      {
-        id: 'mock_code_1',
-        name: '公测预约里程碑礼包',
-        aliases: [],
-        category: '兑换码',
-        code: 'PETITPLANET',
-        origin: '官方预约活动（Mock）',
-        validUntil: '2027-01-03',
-        reward: '碎星币 x200、萌芽发饰',
-        status: 'active',
-        source: 'Mock模拟源',
-        verified: 'unverified',
-        updatedAt: '2026-11-29',
-      },
-    ]
+    return []
   }
 
   async getGachaSummary(uid: string): Promise<Planet.ReservedGachaSummary> {
