@@ -43,5 +43,12 @@ export const HYG_GET_GACHA_LOG_API = `${PUBLIC_GACHA_LOG_API}/getGachaLog`
 export const PUBLIC_GACHA_OS_LOG_API = `${PUBLIC_OS_API}/common/gacha_record/api`
 export const HYG_GET_GACHA_OS_LOG_API = `${PUBLIC_GACHA_OS_LOG_API}/getGachaLog`
 
-/** 米游社星布谷地版区帖子列表（通用 BBS 接口） */
+/** 米游社星布谷地（planet）BBS 常量 */
+export const HYG_BBS_GIDS = 10
+export const HYG_BBS_FORUM_OFFICIAL = 949
+export const HYG_BBS_FORUM_MARKET = 950
+export const HYG_BBS_FORUM_FRIENDS = 951
+
+/** 米游社星布谷地版区帖子列表与首页聚合（通用 BBS 接口） */
 export const HYG_BBS_FORUM_POST_LIST_API = `${BBS_API}/post/wapi/getForumPostList`
+export const HYG_BBS_HOME_API = `${BBS_API}/apihub/api/home/new`

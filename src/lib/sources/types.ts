@@ -4,8 +4,13 @@ export interface SourceQueryContext {
   config: Planet.SourceConfig
 }
 
+export interface NewsQueryOptions {
+  kind?: 'all' | 'official' | 'hot' | 'guide'
+  limit?: number
+}
+
 export interface IMiyousheClient {
-  fetchNews(limit?: number): Promise<Planet.NewsItem[]>
+  fetchNews(limit?: number, options?: NewsQueryOptions): Promise<Planet.NewsItem[]>
   fetchCodes(): Promise<Planet.RedeemCode[]>
   fetchGachaRecords(uid: string): Promise<Planet.ReservedGachaSummary>
   fetchAccountNote(uid: string): Promise<Planet.ReservedAccountNote>
@@ -46,7 +51,7 @@ export interface SourceAdapter {
   getPlanetShares?(ctx: SourceQueryContext): Promise<Planet.PlanetShare[] | null>
   createPlanetShare?(share: Planet.PlanetShare, ctx: SourceQueryContext): Promise<Planet.PlanetShare | null>
 
-  getNews?(ctx: SourceQueryContext): Promise<Planet.NewsItem[] | null>
+  getNews?(ctx: SourceQueryContext, options?: NewsQueryOptions): Promise<Planet.NewsItem[] | null>
   getGachaSummary?(uid: string, ctx: SourceQueryContext): Promise<Planet.ReservedGachaSummary | null>
   getAccountNote?(uid: string, ctx: SourceQueryContext): Promise<Planet.ReservedAccountNote | null>
 }

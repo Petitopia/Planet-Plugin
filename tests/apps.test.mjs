@@ -15,6 +15,7 @@ cleanTestRuntimeData(rootDir)
 
 const settings = (await import('../dist/lib/settings.js')).default
 const { sourceManager } = await import('../dist/lib/sources/manager.js')
+const { miyousheAdapter } = await import('../dist/lib/sources/adapters/miyoushe.js')
 const { Help } = await import('../dist/apps/help.js')
 const { Bind } = await import('../dist/apps/bind.js')
 const { Recipe } = await import('../dist/apps/recipe.js')
@@ -41,6 +42,7 @@ before(() => {
   settings.initCfg()
   // 测试期间禁用外部网络源，确保离线确定性走 local/mock 适配器
   sourceManager.setSourceEnabled('xbgd', false)
+  miyousheAdapter.resetClient()
 })
 
 after(async () => {
@@ -197,6 +199,9 @@ test('F7 Guide, F10 Neighbor, F11 Island, F12 Shop, F13 News, F14 Crossbreed, F1
     [Island, 'p星屿 特产 竹笋 龙血木'],
     [Shop, 'p卡池'],
     [News, 'p资讯'],
+    [News, 'p公告'],
+    [News, 'p热帖'],
+    [News, 'p攻略帖'],
     [Crossbreed, 'p杂交 金色花'],
     [Code, 'p兑换码'],
     [Planet, 'p星球 76723'],

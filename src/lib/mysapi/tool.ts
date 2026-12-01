@@ -3,6 +3,8 @@ import _ from 'lodash'
 import settings from '../settings.js'
 import {
   BBS_API,
+  HYG_BBS_FORUM_OFFICIAL,
+  HYG_BBS_GIDS,
   HYG_GAME_BIZ_CN,
   HYG_GAME_BIZ_OS,
   HYG_SERVER_CN,
@@ -105,7 +107,13 @@ export default class HygApiTool {
       /** 米游社星布谷地版区帖子列表（通用 BBS 接口） */
       bbsForumPosts: {
         url: `${this.hostBbs || `${BBS_API}/`}post/wapi/getForumPostList`,
-        query: `forum_id=0&gids=0&is_good=false&is_hot=false&page_size=10&sort_type=1`,
+        query: `forum_id=${HYG_BBS_FORUM_OFFICIAL}&gids=${HYG_BBS_GIDS}&is_good=false&is_hot=false&page_size=10&sort_type=1`,
+        noDs: true,
+      },
+      /** 米游社星布谷地首页聚合（置顶公告/推荐帖） */
+      bbsHomeNew: {
+        url: `${this.hostBbs || `${BBS_API}/`}apihub/api/home/new`,
+        query: `gids=${HYG_BBS_GIDS}&parts=1%2C3%2C4&device=OnePlus%20IN2025&cpu=placeholder&version=3`,
         noDs: true,
       },
       /** @reserved 星布谷地战绩总览（预留占位，实际路径肯定与 ZZZ 不同） */

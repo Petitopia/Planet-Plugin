@@ -383,6 +383,13 @@ export namespace Planet {
     kind: 'official' | 'guide' | 'hot'
     origin: string
     publishedAt: string
+    cover?: string
+    author?: string
+    label?: string
+    isTop?: boolean
+    viewCount?: number
+    likeCount?: number
+    replyCount?: number
     extractedCodes?: string[]
     isMock?: boolean
   }
