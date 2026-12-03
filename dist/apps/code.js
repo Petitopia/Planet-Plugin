@@ -42,7 +42,7 @@ export class Code extends PlanetPlugin {
         }
         const fallback = [
             '【星布谷地有效兑换码】',
-            ...active.map(c => `▸ ${c.code}\n  奖励：${c.reward}${c.validUntil ? ' | 有效期至：' + c.validUntil : ''}`),
+            ...active.map(c => `▸ ${c.code}${c.server ? '【' + c.server + '】' : ''}\n  奖励：${c.reward}${c.validUntil ? ' | 有效期至：' + c.validUntil : ''}${c.note ? '\n  说明：' + c.note : ''}`),
         ].join('\n');
         return this.replyRender('card/index.html', {
             enTitle: 'REDEEM CODES',
@@ -50,11 +50,13 @@ export class Code extends PlanetPlugin {
             subtitle: '自动隐藏已过期兑换码',
             isMock: res.meta.isMock,
             sections: active.map(c => ({
-                title: c.code,
-                badge: c.validUntil ? `有效至 ${c.validUntil}` : '长期有效',
+                title: c.server ? `${c.code}【${c.server}】` : c.code,
+                badge: c.server ? c.server : (c.validUntil ? `有效至 ${c.validUntil}` : '长期有效'),
                 badgeType: 'mint',
                 rows: [
                     { label: '奖励内容', value: c.reward },
+                    ...(c.server ? [{ label: '服务器', value: c.server }] : []),
+                    ...(c.note ? [{ label: '说明', value: c.note }] : []),
                 ],
             })),
         }, fallback);

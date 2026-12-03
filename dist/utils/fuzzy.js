@@ -94,4 +94,20 @@ export function fuzzySearch(items, rawQuery, limit = 10) {
     const topSuggestions = (fuzzy.length > 0 ? fuzzy : items).slice(0, 3);
     return { exact, fuzzy, topSuggestions };
 }
+export function fuzzyFilter(items, rawQuery, getName, limit = 30) {
+    const q = (rawQuery || '').trim();
+    if (!q)
+        return [];
+    const mapped = items.map((it) => ({ name: String(getName(it) ?? ''), aliases: [], __it: it }));
+    const r = fuzzySearch(mapped, q, limit);
+    const out = [];
+    const seen = new Set();
+    for (const x of [...r.exact, ...r.fuzzy, ...r.topSuggestions]) {
+        if (!seen.has(x.__it)) {
+            seen.add(x.__it);
+            out.push(x.__it);
+        }
+    }
+    return out;
+}
 //# sourceMappingURL=fuzzy.js.map

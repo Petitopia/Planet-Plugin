@@ -182,7 +182,12 @@ test('F2 Recipe searches by dish name, ingredient reverse lookup, and handles mi
 test('F3 VegPrice lists tickets and publishes with bound account', async () => {
   const e = createMockEvent({ msg: 'p菜价' })
   await dispatchApp(VegPrice, e)
-  assert.equal(e._renders.length, 1)
+  assert.equal(e._replies.length, 1)
+  assert.match(e._replies[0], /今日菜价/)
+
+  const eImg = createMockEvent({ msg: 'p菜价 图片' })
+  await dispatchApp(VegPrice, eImg)
+  assert.equal(eImg._renders.length, 1)
 
   const ePub = createMockEvent({ msg: 'p菜价 发布 120 150 180', user_id: 111111 })
   await dispatchApp(VegPrice, ePub)
@@ -229,8 +234,8 @@ test('F5 Codex, Flower, and Lists render details and category lists', async () =
 test('F6 Invite lists codes and shares code to siteApi', async () => {
   const listEv = createMockEvent({ msg: 'p邀请码', user_id: 111111 })
   await dispatchApp(Invite, listEv)
-  assert.equal(listEv._renders.length, 1)
-  assert.match(listEv._renders[0].payload.sections[0].rows[0].value, /AB12CD34/)
+  assert.equal(listEv._replies.length, 1)
+  assert.match(listEv._replies[0], /AB12CD34/)
 
   const shareEv = createMockEvent({ msg: 'p邀请码 AB12CD34', user_id: 111111 })
   await dispatchApp(Invite, shareEv)
@@ -273,7 +278,8 @@ test('F8 Trade requires bind for publish and lists consignment/wanted', async ()
 
   const listEv = createMockEvent({ msg: 'p寄售', user_id: 111111 })
   await dispatchApp(Trade, listEv)
-  assert.equal(listEv._renders.length, 1)
+  assert.equal(listEv._replies.length, 1)
+  assert.match(listEv._replies[0], /XBGD1234/)
 })
 
 test('F9 Ranking requires bind, image, and catchCount before submitting', async () => {

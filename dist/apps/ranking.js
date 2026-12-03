@@ -5,7 +5,7 @@ import { PlanetPlugin } from '../lib/plugin.js';
 import settings from '../lib/settings.js';
 import { sourceManager } from '../lib/sources/manager.js';
 import { submitRanking } from '../lib/siteApi.js';
-import { getCreatures } from '../lib/planetData.js';
+import { getCreatures, resolveImg } from '../lib/planetData.js';
 import { resolveAlias } from '../utils/fuzzy.js';
 registerHelpModule({
     id: 'community',
@@ -64,7 +64,7 @@ export class Ranking extends PlanetPlugin {
         }
         const actorName = this.e.sender?.card || this.e.sender?.nickname || bind.nickname || `UID:${bind.uid}`;
         try {
-            const cre = getCreatures().find(c => c.name === species || c.name.includes(species));
+            const cre = getCreatures().find((c) => c.name === species || c.name.includes(species));
             const catMap = { 水生生物: '鱼类', 海岸生物: '海岸生物', 陆地生物: '昆虫' };
             const category = cre ? (catMap[cre.subcategory] || '鱼类') : '鱼类';
             await submitRanking(bind, species, sizeCm, catchCount, images[0], { category, itemCategory: category });
@@ -83,7 +83,8 @@ export class Ranking extends PlanetPlugin {
         const entries = (res.data || [])
             .filter(e => e.status === 'approved')
             .sort((a, b) => b.sizeCm - a.sizeCm)
-            .slice(0, 12);
+            .slice(0, 12)
+            .map(e => ({ ...e, img: resolveImg(e.species) }));
         if (!entries.length) {
             await this.reply(species
                 ? `暂无「${species}」的上榜记录。发送「p排行 提交 ${species} <尺寸> <捕获次数>」并附带截图抢占榜首！`

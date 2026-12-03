@@ -1,4 +1,5 @@
 import _ from 'lodash';
+import { fuzzyFilter } from '../utils/fuzzy.js';
 import { rulePrefix } from '../lib/common.js';
 import { registerHelpModule } from '../lib/helpRegistry.js';
 import { PlanetPlugin } from '../lib/plugin.js';
@@ -30,11 +31,7 @@ export class Flower extends PlanetPlugin {
         const data = getFlowers();
         const flowers = data.flowers || [];
         const cross = data.crossbreed || [];
-        let hit = flowers.find((f) => f.name === q);
-        if (!hit) {
-            const c = flowers.filter((f) => f.name.includes(q)).slice(0, 1);
-            hit = c[0];
-        }
+        let hit = flowers.find((f) => f.name === q) || flowers.find((f) => f.name.includes(q)) || fuzzyFilter(flowers, q, (f) => f.name)[0];
         if (!hit) {
             await this.reply(`未找到花卉「${q}」。可发送「p花卉列表」查看全部花卉。`);
             return true;

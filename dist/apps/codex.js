@@ -1,4 +1,5 @@
 import _ from 'lodash';
+import { fuzzyFilter } from '../utils/fuzzy.js';
 import { rulePrefix } from '../lib/common.js';
 import { registerHelpModule } from '../lib/helpRegistry.js';
 import { PlanetPlugin } from '../lib/plugin.js';
@@ -13,7 +14,12 @@ registerHelpModule({
 });
 function findEntry(q) {
     const ql = q.toLowerCase();
-    const hit = (arr, nameKey = 'name') => arr.find((i) => (i[nameKey] || '').toLowerCase() === ql) || arr.find((i) => (i[nameKey] || '').includes(q));
+    const hit = (arr, nameKey = 'name') => {
+        const ex = arr.find((i) => (i[nameKey] || '').toLowerCase() === ql) || arr.find((i) => (i[nameKey] || '').includes(q));
+        if (ex)
+            return ex;
+        return fuzzyFilter(arr, q, (i) => i[nameKey] || '')[0];
+    };
     const cat = hit(getCatalog().items);
     if (cat)
         return { kind: 'catalog', item: cat };
@@ -32,6 +38,23 @@ function findEntry(q) {
             return { kind: 'crop', item: v, cropKind: k.kind };
     }
     return null;
+}
+function gradeColor(q, mode = 'SABC') {
+    if (q == null || q === '')
+        return '#fff7e6';
+    const s = String(q).trim();
+    const GOLD = '#ffd24a', PURPLE = '#c8a6ff', BLUE = '#5ea0ff', WHITE = '#ffffff', RAINBOW = '#ff8adf';
+    if (s === 'S' || s === '金色' || s === '金')
+        return GOLD;
+    if (s === 'A' || s === '紫色' || s === '紫')
+        return PURPLE;
+    if (s === 'B' || s === '蓝色' || s === '蓝')
+        return mode === 'SABC' ? BLUE : WHITE;
+    if (s === 'C' || s === '白色' || s === '白')
+        return WHITE;
+    if (s === '幻彩')
+        return RAINBOW;
+    return '#fff7e6';
 }
 const gradeName = (q) => (q === 'S' ? '金色' : q === 'A' ? '紫色' : q === 'B' ? '蓝色' : q === 'C' ? '白色' : (q || '-'));
 export class Codex extends PlanetPlugin {
@@ -74,7 +97,7 @@ export class Codex extends PlanetPlugin {
         }
         else if (kind === 'recipe') {
             subtitle = `${item.category} · ${item.cooker || ''}`;
-            rows = [{ label: '分类', value: item.category }, { label: '烹饪', value: item.cooker || '-' }, { label: '体力', value: item.stamina ?? '-' }, { label: '力量', value: item.strength ?? '-' }, ...(item.buff ? [{ label: '效果', value: `${item.buff.name}${item.buff.tier || ''}` }] : [])];
+            rows = [{ label: '分类', value: item.category }, { label: '烹饪', value: item.cooker || '-' }, { label: '体力', value: item.stamina ?? '-' }, ...(item.buff ? [{ label: '效果', value: `${item.buff.name}${item.buff.tier || ''}` }] : [])];
         }
         else if (kind === 'crop') {
             subtitle = `${found.cropKind} · ${item.variant || ''}`;
@@ -82,7 +105,7 @@ export class Codex extends PlanetPlugin {
         }
         const fallback = [`【${item.name}】`, subtitle, ...rows.map((r) => `${r.label}：${r.value}`), desc ? '\n' + desc : ''].join('\n');
         return this.replyRender('detail/index.html', {
-            enTitle: 'CODEX', title: item.name, subtitle, sourceLabel: '合并数据源 · 本机图鉴',
+            enTitle: 'CODEX', title: item.name, subtitle, sourceLabel: '合并数据源 · 本机图鉴', titleColor: gradeColor(item.quality || item.grade, (kind === 'creature' || kind === 'recipe') ? 'SAB' : 'SABC'),
             img: getImg(item.name), rows, desc,
         }, fallback);
     }

@@ -38,11 +38,12 @@ export async function getFeaturedFlowers() {
 }
 export async function getVegTickets() {
     const d = await get('/tickets?type=vegetable_price&limit=50');
-    return (d.tickets || d.items || []).map(r => ({ id: r.id, title: r.title, content: r.content, authorName: r.author_name, additional: r.additionalData || r.additional_data, createdAt: r.created_at }));
+    return (d.tickets || d.items || []).map(r => ({ id: r.id, title: r.title, content: r.content, authorName: r.author_name, cropName: r.related_name, price: r.related_value, starCode: r.star_code, cropsData: r.crops_data, createdAt: r.created_at }));
 }
 export async function getActivities() {
     const d = await get('/activities?limit=50');
-    return (d.items || []).map(r => ({ id: r.id, title: r.title, link: r.link, signupTime: r.signup_time, startTime: r.start_time, endTime: r.end_time, detail: r.detail }));
+    const origin = base().replace(/\/api\/?$/, '');
+    return (d.items || []).map(r => ({ id: r.id, title: r.title, link: r.link, linkType: r.link_type, signupTime: r.signup_time, startTime: r.start_time, endTime: r.end_time, startAt: r.start_at, endAt: r.end_at, phase: r.phase, detail: r.detail, reward: r.reward, organizer: r.organizer, imageUrl: r.image_url ? (/^https?:/i.test(r.image_url) ? r.image_url : origin + r.image_url) : null }));
 }
 export async function getActivity(id) {
     const d = await get('/activities/' + encodeURIComponent(id));
@@ -54,7 +55,7 @@ export async function getPlanetShares() {
 }
 export async function getTeamPosts() {
     const d = await get('/team-up?limit=60');
-    return (d.items || []).map(r => ({ id: r.id, title: r.title, game: r.game, authorName: r.authorName ?? r.author_name, maxPlayers: r.maxPlayers ?? r.max_players, memberCount: r.memberCount ?? (r.members || []).length, startAt: r.startAt ?? r.start_at }));
+    return (d.items || []).map(r => ({ id: r.id, title: r.title, game: r.game, authorName: r.authorName ?? r.author_name, authorUid: r.authorUid ?? r.author_uid, starCode: r.starCode ?? r.star_code, maxPlayers: r.maxPlayers ?? r.max_players, memberCount: r.memberCount ?? (r.members || []).length, members: r.members || [], startAt: r.startAt ?? r.start_at }));
 }
 export async function getInvites() {
     const d = await get('/invites');

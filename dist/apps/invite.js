@@ -47,21 +47,18 @@ export class Invite extends PlanetPlugin {
         const groups = _.groupBy(items, i => i.activity || 'star_gift');
         const rows = [];
         const lines = [];
+        const entries = [];
         for (const [act, arr] of Object.entries(groups)) {
             const label = labelMap[act] || act;
             const pinned = arr.filter((i) => i.pinned);
             const others = _.shuffle(arr.filter((i) => !i.pinned)).slice(0, Math.max(0, N - pinned.length));
             const pick = [...pinned, ...others];
             rows.push({ name: label, meta: `${pick.length} 个（置顶${pinned.length}）`, img: null });
-            pick.forEach((i) => lines.push(`[${label}] ${i.code}${i.pinned ? '（置顶）' : ''}  ${i.url || ''}`));
+            pick.forEach((i) => { lines.push(`[${label}] ${i.code}${i.pinned ? '（置顶）' : ''}  ${i.url || ''}`); entries.push({ nick: label, text: `邀请码：${i.code}${i.pinned ? '（置顶）' : ''}\n活动：${label}\n链接：${i.url || ''}` }); });
         }
         const actTitle = (data.activities || []).map((a) => a.label || a.key).join('、');
-        const fb = [`【邀请码互助】${actTitle ? '活动：' + actTitle : ''}`, ...lines].join('\n');
-        return this.replyRender('card/index.html', {
-            banner: { kind: 'brand' },
-            enTitle: 'INVITE', title: '邀请码互助', subtitle: '置顶优先 + 随机', sourceLabel: '星光小站',
-            sections: [{ title: '邀请码', badge: `${lines.length} 个`, badgeType: 'mint', rows: lines.map(l => ({ label: '码', value: l })) }],
-        }, fb);
+        const title = `邀请码互助${actTitle ? '（' + actTitle + '）' : ''}`;
+        return this.replyTextForward(title, entries);
     }
     async share() {
         const raw = this.parseMsgPrefix();
