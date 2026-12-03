@@ -281,6 +281,8 @@ export namespace Planet {
     validUntil: string
     reward: string
     status: 'active' | 'expired' | 'pending'
+    server?: string
+    note?: string
   }
 
   export interface VegPriceItem {

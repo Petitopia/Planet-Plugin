@@ -5,6 +5,8 @@ import { registerHelpModule } from '../lib/helpRegistry.js'
 import { PlanetPlugin } from '../lib/plugin.js'
 import settings from '../lib/settings.js'
 import { getActivities } from '../lib/siteApi.js'
+import { fuzzyFilter } from '../utils/fuzzy.js'
+import { logoImg } from '../lib/planetData.js'
 
 registerHelpModule({
   id: 'community',
@@ -14,6 +16,14 @@ registerHelpModule({
   items: [{ title: '社区活动', desc: '查看星光小站社区活动列表与详情', commands: ['社区活动', '社区活动 <编号>'] }],
 })
 
+function isEnded(a: any) {
+  if (!a) return false
+  if (a.phase === 'ended') return true
+  if (a.endAt) { const t = Date.parse(a.endAt); if (!isNaN(t) && t < Date.now()) return true }
+  return false
+}
+const DISCLAIMER = '免责声明：社区活动由主办方自行组织，本插件仅转达公开信息，不参与报名与奖励发放。请勿向任何人转账、代充、提供账号密码或验证码；奖励以主办方公告为准，谨防冒充主办方的诈骗。'
+
 export class Activity extends PlanetPlugin {
   constructor() {
     super({
@@ -21,6 +31,7 @@ export class Activity extends PlanetPlugin {
       priority: _.get(settings.getConfig('priority'), 'activity', 71),
       rule: [
         { reg: `${rulePrefix}\\s*社区活动\\s+(\\d+)$`, fnc: 'detail' },
+        { reg: `${rulePrefix}\\s*社区活动\\s+(.+)$`, fnc: 'search' },
         { reg: `${rulePrefix}\\s*社区活动$`, fnc: 'list' },
       ],
     })
@@ -28,11 +39,25 @@ export class Activity extends PlanetPlugin {
   }
 
   async list() {
-    try { this.last = await getActivities() } catch (e) { await this.reply(`读取社区活动失败：${e?.message || e}`); return true }
-    if (!this.last.length) { await this.reply('暂无社区活动。'); return true }
-    const rows = this.last.map((a, i) => ({ name: `#${i + 1} ${a.title}`, meta: `${a.startTime || ''}${a.endTime ? ' ~ ' + a.endTime : ''}`, img: null }))
+    try { this.last = (await getActivities()).filter((a: any) => !isEnded(a)) } catch (e) { await this.reply(`读取社区活动失败：${e?.message || e}`); return true }
+    if (!this.last.length) { await this.reply('当前暂无进行中的社区活动。'); return true }
+    const rows = this.last.map((a, i) => ({ name: `#${i + 1} ${a.title}`, meta: `${a.startTime || ''}${a.endTime ? ' ~ ' + a.endTime : ''}${a.reward ? ' ｜ 奖励 ' + String(a.reward).replace(/\n/g, '/').slice(0, 24) : ''}`, img: logoImg() }))
     const fb = ['【社区活动】', ...this.last.map((a, i) => `#${i + 1} ${a.title}｜${a.startTime || ''}${a.endTime ? '~' + a.endTime : ''}`)].join('\n')
-    return this.replyRender('datalist/index.html', { enTitle: 'EVENTS', title: '社区活动', subtitle: `共 ${this.last.length} 个`, sourceLabel: '星光小站', banner: { kind: 'brand' }, cols: 3, groups: [{ items: rows }], foot: 'p社区活动 <编号> 查看详情' }, fb)
+    return this.replyRender('datalist/index.html', { enTitle: 'EVENTS', title: '社区活动', subtitle: `共 ${this.last.length} 个`, sourceLabel: '星光小站', banner: { kind: 'brand' }, cols: 3, groups: [{ items: rows }], warnText: DISCLAIMER, foot: 'p社区活动 <编号> 查看详情' }, fb)
+  }
+
+  async search() {
+    const raw = this.parseMsgPrefix()
+    const m = /^社区活动\s+(.+)$/.exec(raw)
+    const q = (m?.[1] || '').trim()
+    if (!q) return true
+    let acts = []
+    try { acts = (await getActivities()).filter((a: any) => !isEnded(a)) } catch (e) { await this.reply(`读取社区活动失败：${e?.message || e}`); return true }
+    if (!acts.length) { await this.reply('当前暂无进行中的社区活动。'); return true }
+    const hits = fuzzyFilter(acts, q, (a: any) => a.title)
+    if (!hits.length) { await this.reply(`未找到与「${q}」相关的社区活动。`); return true }
+    const rows = hits.map((a: any) => ({ name: a.title, meta: `${a.startTime || ''}${a.reward ? ' ｜ 奖励 ' + String(a.reward).replace(/\n/g, '/') : ''}`, img: logoImg() }))
+    return this.replyPaged(`社区活动 · ${q}`, rows, { cols: 3, banner: { kind: 'brand' }, enTitle: 'EVENTS', warnText: DISCLAIMER })
   }
 
   async detail() {
@@ -40,18 +65,20 @@ export class Activity extends PlanetPlugin {
     const m = /^社区活动\s+(\d+)$/.exec(raw)
     const no = Number(m?.[1])
     if (!no) return true
-    if (!this.last.length) { try { this.last = await getActivities() } catch {} }
+    if (!this.last.length) { try { this.last = (await getActivities()).filter((x: any) => !isEnded(x)) } catch {} }
+    if (!this.last.length) { await this.reply('当前暂无进行中的社区活动。'); return true }
     const a = this.last[no - 1]
     if (!a) { await this.reply(`未找到活动 #${no}，请先 p社区活动 查看列表。`); return true }
-    const fb = [`【${a.title}】`, `报名：${a.signupTime || '-'}`, `开始：${a.startTime || '-'}`, `结束：${a.endTime || '-'}`, a.link ? `链接：${a.link}` : '', '', (a.detail || '').slice(0, 800)].join('\n')
-    return this.replyRender('card/index.html', {
-      banner: { kind: 'brand' },
-      enTitle: 'EVENT', title: a.title, subtitle: `活动编号 #${no}`, sourceLabel: '星光小站',
-      sections: [
-        { title: '时间', badge: '', rows: [{ label: '报名', value: a.signupTime || '-' }, { label: '开始', value: a.startTime || '-' }, { label: '结束', value: a.endTime || '-' }] },
-        { title: '详情', rows: [{ label: '', value: (a.detail || '').slice(0, 600) || '-' }] },
-      ],
-      notice: a.link ? `链接：${a.link}` : undefined,
-    }, fb)
+    const entries: any[] = []
+    if (a.imageUrl) { try { const seg: any = (globalThis as any).segment; if (seg && seg.image) entries.push({ nick: '活动宣传图', image: seg.image(a.imageUrl) }) } catch {} }
+    entries.push(
+      { nick: '活动', text: `${a.title}\n活动编号 #${no}${a.organizer ? '\n主办方：' + a.organizer : ''}` },
+      { nick: '时间', text: `报名：${a.signupTime || '-'}\n开始：${a.startTime || '-'}\n结束：${a.endTime || '-'}` },
+      { nick: '参与方式', text: a.link || '见主办方公告' },
+      { nick: '活动奖励', text: String(a.reward || '-').replace(/\n/g, ' / ') },
+      { nick: '活动详情', text: a.detail || '-' },
+      { nick: '免责声明', text: DISCLAIMER },
+    )
+    return this.replyTextForward(`社区活动 · ${a.title}`, entries, undefined, false)
   }
 }

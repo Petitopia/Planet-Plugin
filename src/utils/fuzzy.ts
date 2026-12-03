@@ -123,3 +123,18 @@ export function fuzzySearch<T extends { name: string; aliases?: string[] }>(
   const topSuggestions = (fuzzy.length > 0 ? fuzzy : items).slice(0, 3)
   return { exact, fuzzy, topSuggestions }
 }
+
+
+/** 通用模糊筛：按名称做大小写/前缀/子串/编辑距离匹配，返回对象数组（去重） */
+export function fuzzyFilter<T>(items: T[], rawQuery: string, getName: (t: T) => string, limit = 30): T[] {
+  const q = (rawQuery || '').trim()
+  if (!q) return []
+  const mapped = items.map((it) => ({ name: String(getName(it) ?? ''), aliases: [] as string[], __it: it }))
+  const r = fuzzySearch(mapped, q, limit)
+  const out: T[] = []
+  const seen = new Set<any>()
+  for (const x of [...r.exact, ...r.fuzzy, ...r.topSuggestions]) {
+    if (!seen.has(x.__it)) { seen.add(x.__it); out.push(x.__it) }
+  }
+  return out
+}

@@ -5,6 +5,7 @@ import { registerHelpModule } from '../lib/helpRegistry.js'
 import { PlanetPlugin } from '../lib/plugin.js'
 import settings from '../lib/settings.js'
 import { getTeamPosts, joinTeam, publishTeam } from '../lib/siteApi.js'
+import { logoImg } from '../lib/planetData.js'
 
 const GAMES = ['啊咪啦牌', '飞行棋', '街市转盘']
 
@@ -32,6 +33,14 @@ export class Team extends PlanetPlugin {
     this.lastList = []
   }
 
+  fmtBj(iso: string) {
+    if (!iso) return ''
+    const d = new Date(iso); if (isNaN(d.getTime())) return ''
+    const bj = new Date(d.getTime() + 8 * 3600 * 1000)
+    const p = (n) => String(n).padStart(2, '0')
+    return `${bj.getUTCMonth() + 1}/${bj.getUTCDate()} ${p(bj.getUTCHours())}:${p(bj.getUTCMinutes())}`
+  }
+
   parseTime(s) {
     const m = /(?:(\d{2,4})[\/-])?(\d{1,2})[\/-](\d{1,2})\s+(\d{1,2}):(\d{2})/.exec(String(s))
     if (!m) return null
@@ -50,10 +59,24 @@ export class Team extends PlanetPlugin {
     let items
     try { items = await getTeamPosts() } catch (e) { await this.reply(`读取组队失败：${e?.message || e}`); return true }
     this.lastList = items
-    if (!items.length) { await this.reply('暂无联机组队。可发送「p组队 发布 <类型> <名称> <人数> <年/月/日 时:分>」发起。'); return true }
-    const rows = items.map((t, i) => ({ name: `#${i + 1} ${t.title}`, meta: `${t.game || ''} · ${t.authorName || ''} · 需${t.maxPlayers || '-'}人（已${t.memberCount || 0}）`, img: null }))
-    const fb = ['【联机组队】', ...items.map((t, i) => `#${i + 1} ${t.title}｜${t.game || ''}｜需${t.maxPlayers || '-'}人（已${t.memberCount || 0}）｜${t.authorName || ''}`)].join('\n')
-    return this.replyRender('datalist/index.html', { enTitle: 'TEAM UP', title: '联机组队', subtitle: `共 ${items.length} 支`, sourceLabel: '星光小站', banner: { kind: 'brand' }, cols: 3, groups: [{ items: rows }], foot: 'p组队 加入 <编号> 加入' }, fb)
+    if (!items.length) { await this.reply('暂无联机组队。可发送「p组队 发布 <类型> <名称> <人数> <月/日 时:分>」发起。'); return true }
+    const rows = items.map((t, i) => {
+      const mates = (t.members || []).filter(m => !m.isHost).map(m => m.displayName || m.nickname)
+      const lines = [
+        `发起人：${t.authorName || '-'}`,
+        `UID：${t.authorUid || '-'}`,
+        `星空码：${t.starCode || '-'}`,
+        `队员：${mates.length ? mates.join('、') : '暂无'}`,
+        `人数：${t.memberCount || 1}/${t.maxPlayers || '-'}`,
+        t.startAt ? `开始：${this.fmtBj(t.startAt)}` : '',
+      ].filter(Boolean)
+      return { name: `#${i + 1} ${t.title}（${t.game || ''}）`, img: logoImg(), lines }
+    })
+    const fb = ['【联机组队】', ...items.map((t, i) => {
+      const mates = (t.members || []).filter(m => !m.isHost).map(m => m.displayName || m.nickname)
+      return `#${i + 1} ${t.title}（${t.game || ''}）｜发起人 ${t.authorName || '-'}｜UID ${t.authorUid || '-'}｜星空码 ${t.starCode || '-'}｜队员 ${mates.length ? mates.join('、') : '暂无'}`
+    })].join('\n')
+    return this.replyRender('datalist/index.html', { enTitle: 'TEAM UP', title: '联机组队', subtitle: `共 ${items.length} 支`, sourceLabel: '星光小站', banner: { kind: 'brand' }, cols: 2, groups: [{ items: rows }], foot: 'p组队 加入 <编号> 加入' }, fb)
   }
 
   async join() {
@@ -77,12 +100,12 @@ export class Team extends PlanetPlugin {
     const game = m[1]; const title = m[2]; const maxPlayers = Number(m[3]); const tstr = m[4]
     if (!GAMES.includes(game)) { await this.reply(`联机类型需为：${GAMES.join(' / ')}`); return true }
     const at = this.parseTime(tstr)
-    if (!at) { await this.reply('时间格式：月/日 时:分（年份按北京时间自动带入），例 12/4 20:00'); return true }
+    if (!at) { await this.reply('时间格式：月/日 时:分，例 12/4 20:00'); return true }
     if (at.getTime() < Date.now() - 60000) { await this.reply('开始时间不能早于现在。'); return true }
     const bind = await this.requireBind(); if (!bind) return true
     try {
       const r = await publishTeam(bind, { title, game, maxPlayers, startAt: at.toISOString() })
-      await this.reply(`联机组队已发布：${title}｜${game}｜${maxPlayers}人｜${at.toLocaleString()}\n（发布身份：${bind.gameName || bind.nickname} / ${bind.uid}）`)
+      await this.reply(`联机组队已发布：${title}｜${game}｜${maxPlayers}人｜${at.toLocaleString()}\n（发布身份：${bind.gameName || bind.nickname} ｜ UID ${bind.uid} ｜ 星空码 ${bind.starCode}）`)
     } catch (e) { await this.reply(`发布失败：${e?.message || e}`) }
     return true
   }

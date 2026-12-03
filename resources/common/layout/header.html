@@ -3,7 +3,7 @@
     <img class="logo" src="{{@sys.resourcesPath}}/common/images/logo.png" alt="Planet" />
     <div class="title-wrap">
       <div class="eyebrow">{{en || 'PETIT PLANET'}}</div>
-      <div class="main-title">{{cn || '星布谷地'}}</div>
+      <div class="main-title"{{if cnColor}} style="color:{{cnColor}}"{{/if}}>{{cn || '星布谷地'}}</div>
       {{if subtitle}}
       <div class="subtitle">{{subtitle}}</div>
       {{/if}}
@@ -11,7 +11,7 @@
   </div>
   {{if banner && banner.kind === 'brand'}}
   <div style="display:flex;align-items:center;gap:10px;background:linear-gradient(135deg,rgba(255,210,127,.16),rgba(143,227,200,.12));border:1px solid rgba(255,210,127,.4);border-radius:14px;padding:8px 14px;">
-    <svg viewBox="0 0 64 64" style="width:34px;height:34px;flex:0 0 34px;"><path d="M32 4l7.6 16.9L58 22.5 45 34.9l3.5 18.6L32 44.6 15.5 53.5 19 34.9 6 22.5l18.4-1.6z" fill="#ffd24a" stroke="#ffe9b0" stroke-width="2" stroke-linejoin="round"/></svg>
+    <img src="{{@sys.resourcesPath}}/common/images/starlight-logo.png" style="width:36px;height:36px;flex:0 0 36px;border-radius:10px;object-fit:contain;border:1px solid rgba(255,210,127,.5);background:rgba(255,255,255,.06)"/>
     <div style="line-height:1.15;">
       <div style="font-size:17px;font-weight:800;color:#ffe4ad;">星光小站</div>
       <div style="font-size:12px;font-weight:600;color:#cfe0d8;">sanha2333.cn</div>

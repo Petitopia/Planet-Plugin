@@ -32,12 +32,43 @@ function manifest() {
 }
 
 /** 名称 -> file:// 绝对路径（本机素材缩略图）；无则 null */
+const IMG_NAME_ALIAS: any = { '梦幻百香满溢杯': '梦幻百香溢满杯', '阳光波波蛋糕': '阳光菠菠蛋糕' }
+
 export function getImg(name: string): string | null {
-  const file = manifest()[name]
+  const file = manifest()[name] || manifest()[IMG_NAME_ALIAS[name]]
   if (!file) return null
   const abs = path.join(IMG_DIR, file)
   if (!fs.existsSync(abs)) return null
   return 'file://' + abs.replace(/\\/g, '/')
+}
+
+export function imgFile(f: string): string | null {
+  if (!f) return null
+  const p = path.join(IMG_DIR, f)
+  return fs.existsSync(p) ? 'file://' + p.replace(/\\/g, '/') : null
+}
+export function logoImg(): string | null {
+  const f = path.join(resourcesPath, 'common/images/starlight-logo.png')
+  return fs.existsSync(f) ? 'file://' + f.replace(/\\/g, '/') : null
+}
+export function resolveImg(name: string): string | null {
+  if (!name) return null
+  const raw = String(name).trim()
+  const cands = new Set<string>([
+    raw,
+    raw.replace(/[（(].*?[)）]/g, '').trim(),
+    raw.replace(/[【\[].*?[】\]]/g, '').trim(),
+    raw.replace(/\s*[x×]\s*\d+\s*$/i, '').trim(),
+    raw.replace(/\s+/g, ''),
+  ])
+  for (const c of cands) { if (c) { const d = getImg(c); if (d) return d } }
+  const keys = Object.keys(manifest())
+  for (const c of cands) {
+    if (!c || c.length < 2) continue
+    let k = keys.find((x) => x === c) || keys.find((x) => x.includes(c)) || keys.find((x) => c.includes(x) && x.length >= 2)
+    if (k) { const d = getImg(k); if (d) return d }
+  }
+  return null
 }
 
 export const getRecipes = () => loadData('recipes')?.items || []

@@ -153,6 +153,39 @@ export class PlanetPlugin extends plugin {
    * 优先图片渲染并附加 QQBot 按钮；渲染不可用或失败时自动回退纯文本
    */
   /** 列表分页渲染并合并转发（大列表用）；banner 控制页头警示/品牌 */
+  groupStarEntries(items: any[], lineFn: (it: any) => string): any[] {
+    const map = new Map<string, any>()
+    for (const it of (items || [])) {
+      const k = String(it.star || '-')
+      if (!map.has(k)) map.set(k, { star: k, author: it.author || '', lines: [] })
+      const g = map.get(k)
+      g.lines.push(lineFn(it))
+      if (!g.author && it.author) g.author = it.author
+    }
+    const out: any[] = []
+    for (const g of map.values()) {
+      out.push({ nick: g.author || '星光小站', text: `星空码 ${g.star}${g.author ? ' ｜ ' + g.author : ''}\n` + g.lines.join('\n') })
+    }
+    return out
+  }
+
+  async tradeReply(msg: string): Promise<any> { return this.reply('使用星空码访问星球即可\n' + msg) }
+
+  async replyTextForward(title: string, entries: any[], tip?: string, showCount: boolean = true): Promise<boolean> {
+    const e: any = this.e
+    const uid = String(e?.user_id || '')
+    const list = (entries || []).filter((x: any) => x && (x.text || x.image))
+    if (!list.length) { await this.reply(`【${title}】暂无数据`); return true }
+    const nodes = [{ message: `${tip ? tip + '\n' : ''}${title}${showCount ? `（共 ${list.length} 项）` : ''}`, nickname: '星光小站', user_id: uid },
+      ...list.map((en: any) => ({ message: en.image || String(en.text), nickname: String(en.nick || '星光小站'), user_id: uid }))]
+    try {
+      if (e?.group?.makeForwardMsg) { await this.reply(await e.group.makeForwardMsg(nodes)); return true }
+      if (e?.friend?.makeForwardMsg) { await this.reply(await e.friend.makeForwardMsg(nodes)); return true }
+    } catch {}
+    await this.reply(`【${title}】\n` + list.filter((x: any) => x.text).map((x: any) => x.text).join('\n\n'))
+    return true
+  }
+
   async replyPaged(title: string, rows: any[], opts: any = {}): Promise<boolean> {
     const PAGE = opts.page || 150
     const cols = opts.cols || 6
@@ -166,7 +199,7 @@ export class PlanetPlugin extends plugin {
       const img = await this.render('datalist/index.html', {
         enTitle, title,
         subtitle: pages > 1 ? `第 ${i + 1}/${pages} 页 · 共 ${rows.length} 项` : `共 ${rows.length} 项`,
-        cols, banner, groups: [{ items: sub }], foot: `共 ${rows.length} 项`,
+        cols, banner, groups: [{ items: sub }], warnText: opts.warnText, foot: opts.foot || `共 ${rows.length} 项`,
       }, { retType: 'base64' })
       if (img) imgs.push({ img, i })
     }
