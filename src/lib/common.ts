@@ -1,4 +1,4 @@
-export const rulePrefix = '^((#|/)?(planet|Planet|PLANET|pp|PP|p|P||星布谷地|星布|杏鲍菇))'
+export const rulePrefix = '^((#|/)?(planet|Planet|PLANET|pp|PP|p|P|星布谷地|星布|杏鲍菇))'
 
 export const DISCLAIMER_TEXT =
   '非官方玩家自制插件，仅供学习使用；数据来自官方公开信息与明确标注来源的测试期内容，以游戏内实际为准。'
