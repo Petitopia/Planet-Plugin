@@ -41,13 +41,6 @@ function createApi(uid: string, cookie = '', option: MysHygOption = {}): MysHygA
   return new MysHygApi(uid, cookie, option)
 }
 
-function formatStatNum(val: unknown): string {
-  const n = Number(val)
-  if (!Number.isFinite(n)) return String(val ?? '0')
-  if (n >= 10000) return `${(n / 10000).toFixed(1)}w`
-  return String(n)
-}
-
 interface ResolvedYunzaiCk {
   cookie: string
   mysUid: string
@@ -55,28 +48,36 @@ interface ResolvedYunzaiCk {
 }
 
 /**
- * 优先复用云崽（原神 / 星铁 / 绝区零共用）NoteUser 中的米游社 Cookie，
+ * 优先复用云崽（原神 / 星铁 / 绝区零共用）NoteUser 中的米游社 Cookie 列表，
  * 若未找到再回退到 Planet-Plugin 本地绑定的 Cookie。
  */
-async function resolveSharedMysCk(e: any, targetQq: string): Promise<ResolvedYunzaiCk | null> {
+async function resolveSharedMysCks(e: any, targetQq: string): Promise<ResolvedYunzaiCk[]> {
   const selfQq = String(e?.user_id || '')
-  const pickFromMysUsers = (mysUsers: Record<string, any> | undefined): ResolvedYunzaiCk | null => {
-    if (!mysUsers || typeof mysUsers !== 'object') return null
+  const out: ResolvedYunzaiCk[] = []
+  const seen = new Set<string>()
+  const pushCk = (item: ResolvedYunzaiCk | null) => {
+    if (!item?.cookie) return
+    const key = item.mysUid || item.cookie
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push(item)
+  }
+
+  const collectFromMysUsers = (mysUsers: Record<string, any> | undefined) => {
+    if (!mysUsers || typeof mysUsers !== 'object') return
     for (const mys of Object.values(mysUsers)) {
       if (mys?.ck) {
-        return {
+        pushCk({
           cookie: String(mys.ck),
           mysUid: String(mys.ltuid || MysHygApi.getLtuid(mys.ck) || ''),
           ...(mys.device ? { device: String(mys.device) } : {}),
-        }
+        })
       }
     }
-    return null
   }
 
   if (targetQq === selfQq) {
-    const direct = pickFromMysUsers(e?.user?.mysUsers)
-    if (direct) return direct
+    collectFromMysUsers(e?.user?.mysUsers)
   }
 
   try {
@@ -84,43 +85,49 @@ async function resolveSharedMysCk(e: any, targetQq: string): Promise<ResolvedYun
     const NoteUser = mod?.default
     if (NoteUser?.create) {
       const noteUser = await NoteUser.create(targetQq)
-      const found = pickFromMysUsers(noteUser?.mysUsers)
-      if (found) return found
+      collectFromMysUsers(noteUser?.mysUsers)
     }
   } catch {
     // 非完整云崽环境（如单元测试）忽略
   }
 
-  try {
-    const mod: any = await import('../../../genshin/model/user.js')
-    const User = mod?.default
-    if (User) {
-      const u = new User({ ...e, user_id: targetQq })
-      if (typeof u.getCk === 'function') {
-        const cks = u.getCk()
-        for (const item of Object.values(cks || {}) as any[]) {
-          if (item?.ck) {
-            return {
-              cookie: String(item.ck),
-              mysUid: String(item.ltuid || MysHygApi.getLtuid(item.ck) || ''),
-              ...(item.device_id ? { device: String(item.device_id) } : {}),
+  if (!out.length) {
+    try {
+      const mod: any = await import('../../../genshin/model/user.js')
+      const User = mod?.default
+      if (User) {
+        const u = new User({ ...e, user_id: targetQq })
+        if (typeof u.getCk === 'function') {
+          const cks = u.getCk()
+          for (const item of Object.values(cks || {}) as any[]) {
+            if (item?.ck) {
+              pushCk({
+                cookie: String(item.ck),
+                mysUid: String(item.ltuid || MysHygApi.getLtuid(item.ck) || ''),
+                ...(item.device_id ? { device: String(item.device_id) } : {}),
+              })
             }
           }
         }
       }
+    } catch {
+      // 非完整云崽环境忽略
     }
-  } catch {
-    // 非完整云崽环境忽略
   }
 
   const localBind = getMysBind(targetQq)
   if (localBind?.cookie) {
-    return {
+    pushCk({
       cookie: localBind.cookie,
       mysUid: localBind.mysUid || MysHygApi.getLtuid(localBind.cookie),
-    }
+    })
   }
-  return null
+  return out
+}
+
+async function resolveSharedMysCk(e: any, targetQq: string): Promise<ResolvedYunzaiCk | null> {
+  const list = await resolveSharedMysCks(e, targetQq)
+  return list[0] || null
 }
 
 export class MysQuery extends PlanetPlugin {
@@ -258,6 +265,11 @@ export class MysQuery extends PlanetPlugin {
     let gameUid = ''
     let isOther = false
 
+    let hygCard: any = null
+    let hygRole: any = null
+    let userInfo: any = null
+    let firstErrMsg = ''
+
     if (arg) {
       if (/^\d{5,12}$/.test(arg)) {
         mysUid = arg
@@ -277,17 +289,20 @@ export class MysQuery extends PlanetPlugin {
           return true
         }
       }
+      const pubRes = await createApi('0').getBbsUserFullInfo(mysUid).catch((err: any) => {
+        firstErrMsg = err?.message || String(err)
+        return null
+      })
+      userInfo = pubRes?.data?.user_info || null
     } else {
       const target = await this.resolveTargetQq()
       if (!target.ok) return true
       isOther = target.isOther
-      const shared = await resolveSharedMysCk(this.e, target.qq)
+      const cks = await resolveSharedMysCks(this.e, target.qq)
       const active = getActive(target.qq)
-      cookie = shared?.cookie || ''
-      mysUid = shared?.mysUid || MysHygApi.getLtuid(cookie)
-      device = shared?.device || ''
       gameUid = active?.uid || ''
-      if (!mysUid && !cookie) {
+
+      if (!cks.length) {
         await this.reply(
           isOther
             ? `对方（${target.qq}）尚未在云崽绑定米游社 Cookie，可使用「p资料 <米游社UID>」直接查询公开资料。`
@@ -295,43 +310,113 @@ export class MysQuery extends PlanetPlugin {
         )
         return true
       }
+
+      // 遍历当前 QQ 下的多个米游社账号，优先选中包含星布谷地卡片/角色的那个
+      for (const candidate of cks) {
+        const candApi = createApi(gameUid || '0', candidate.cookie, candidate.device ? { device: candidate.device } : {})
+        const [cardRes, rolesRes] = await Promise.allSettled([
+          candApi.getGameRecordCard(candidate.mysUid),
+          candApi.getUserGameRoles(true),
+        ])
+        const cardList = cardRes.status === 'fulfilled' && Array.isArray(cardRes.value?.data?.list) ? cardRes.value.data.list : []
+        const foundCard = cardList.find((c: any) => Number(c?.game_id) === HYG_GAME_ID) || null
+        const roleList = rolesRes.status === 'fulfilled' && Array.isArray(rolesRes.value?.data?.list) ? rolesRes.value.data.list : []
+        const foundRole = roleList.find((r: any) => r?.is_chosen) || roleList[0] || null
+
+        if (!firstErrMsg) {
+          if (cardRes.status === 'rejected') firstErrMsg = cardRes.reason?.message || ''
+          else if (rolesRes.status === 'rejected') firstErrMsg = rolesRes.reason?.message || ''
+        }
+
+        if (!cookie) {
+          cookie = candidate.cookie
+          mysUid = candidate.mysUid
+          device = candidate.device || ''
+        }
+        if (foundCard || foundRole) {
+          cookie = candidate.cookie
+          mysUid = candidate.mysUid
+          device = candidate.device || ''
+          hygCard = foundCard
+          hygRole = foundRole
+          if (foundCard) break
+        }
+      }
     }
 
-    const api = createApi(gameUid || '0', cookie, device ? { device } : {})
-    const tasks: Promise<any>[] = [
-      mysUid ? api.getBbsUserFullInfo(mysUid) : Promise.resolve(null),
-      cookie ? api.getGameRecordCard(mysUid) : Promise.resolve(null),
-      cookie ? api.getUserGameRoles(true) : Promise.resolve(null),
-    ]
-    const [userRes, cardRes, rolesRes] = await Promise.allSettled(tasks)
+    const resolvedUid = String(hygRole?.game_uid || hygCard?.game_role_id || gameUid || '')
+    const resolvedRegion = String(hygRole?.region || hygCard?.region || '')
 
-    const userInfo = userRes.status === 'fulfilled' ? userRes.value?.data?.user_info : null
-    const cardList = cardRes.status === 'fulfilled' && Array.isArray(cardRes.value?.data?.list) ? cardRes.value.data.list : []
-    const hygCard = cardList.find((c: any) => Number(c?.game_id) === HYG_GAME_ID) || null
-    const roleList = rolesRes.status === 'fulfilled' && Array.isArray(rolesRes.value?.data?.list) ? rolesRes.value.data.list : []
-    const hygRole = roleList.find((r: any) => r?.is_chosen) || roleList[0] || null
+    let hygIndexData: any = null
+    let hygBasicData: any = null
+    if (cookie && resolvedUid) {
+      const api = createApi(resolvedUid, cookie, {
+        ...(resolvedRegion ? { server: resolvedRegion } : {}),
+        ...(device ? { device } : {}),
+      })
+      const [idxRes, basicRes] = await Promise.allSettled([
+        api.getHygIndex(),
+        api.getHygRoleBasicInfo(),
+      ])
+      if (idxRes.status === 'fulfilled') hygIndexData = idxRes.value?.data || null
+      if (basicRes.status === 'fulfilled') hygBasicData = basicRes.value?.data || null
+    }
 
-    if (!userInfo && !hygCard && !hygRole) {
-      const errMsg =
-        (userRes.status === 'rejected' && userRes.reason?.message) ||
-        (cardRes.status === 'rejected' && cardRes.reason?.message) ||
-        '未获取到米游社资料'
-      await this.reply(`查询米游社资料失败：${errMsg}`)
+    if (!userInfo && !hygCard && !hygRole && !hygIndexData && !hygBasicData) {
+      await this.reply(`查询米游社资料失败：${firstErrMsg || '未获取到米游社资料'}`)
       return true
     }
 
-    const cardStats = Array.isArray(hygCard?.data)
+    const rawCardStats = Array.isArray(hygCard?.data)
       ? hygCard.data.map((item: any) => ({
-          name: String(item?.name || '-'),
-          value: String(item?.value ?? '-'),
+          name: String(item?.name || '-').trim(),
+          value: String(item?.value ?? '-').trim(),
         }))
       : []
 
-    const displayName = hygRole?.nickname || hygCard?.nickname || userInfo?.nickname || '星布谷地旅人'
-    const displayUid = hygRole?.game_uid || hygCard?.game_role_id || gameUid || ''
-    const displayRegion = hygRole?.region_name || hygCard?.region_name || ''
-    const displayLevel = hygRole?.level ?? hygCard?.level ?? null
+    const findCardVal = (re: RegExp) => rawCardStats.find((s: any) => re.test(s.name))?.value
+    const loginDays = findCardVal(/入住天数|已入住/) ?? (hygBasicData?.cumulative_login_days != null ? String(hygBasicData.cumulative_login_days) : '-')
+    const neighborCnt = findCardVal(/友邻/) ?? (Array.isArray(hygIndexData?.npc_list) ? String(hygIndexData.npc_list.length) : '-')
+    const treeLevel = hygBasicData?.planet_tree_level ?? hygRole?.level ?? hygCard?.level
+    const houseScore = findCardVal(/房屋评分/) ?? '-'
 
+    const cardStats =
+      hygCard || hygBasicData
+        ? [
+            { name: '已入住', value: `${loginDays}天`.replace(/天天$/, '天') },
+            { name: '入住友邻数', value: String(neighborCnt) },
+            { name: '露卡树', value: treeLevel != null ? `${treeLevel}级` : '-' },
+            { name: '房屋评分', value: String(houseScore) },
+          ]
+        : []
+
+    const rawGalaxy = String(hygBasicData?.galaxy_name || '').trim()
+    const galaxyName = rawGalaxy ? (rawGalaxy.endsWith('星系') ? rawGalaxy : `${rawGalaxy}星系`) : ''
+
+    const codex = hygIndexData?.codex || null
+    const codexTotal = codex?.total_progress || {}
+    const collectionSummary = codex
+      ? {
+          title: '万象收藏',
+          score: codex.codex_score != null ? String(codex.codex_score) : '',
+          collected: codexTotal.cur != null && codexTotal.total != null ? `${codexTotal.cur}/${codexTotal.total}` : '',
+          rate: codexTotal.percent != null ? `${codexTotal.percent}%` : '',
+        }
+      : null
+
+    const categoryStats = Array.isArray(codex?.list)
+      ? codex.list.map((item: any) => ({
+          name: String(item?.name || '-').trim(),
+          value: `${item?.cur ?? 0}/${item?.total ?? 0}`,
+        }))
+      : []
+
+    const displayName = hygBasicData?.nickname || hygRole?.nickname || hygCard?.nickname || userInfo?.nickname || '星布谷地旅人'
+    const displayUid = resolvedUid
+    const displayRegion = hygRole?.region_name || hygCard?.region_name || (hygBasicData?.galaxy_name ? `${hygBasicData.galaxy_name}星系` : '')
+    const displayLevel = hygRole?.level ?? hygCard?.level ?? hygBasicData?.planet_tree_level ?? null
+
+    const hasAnyCardData = Boolean(cardStats.length || collectionSummary || categoryStats.length)
     const profileData = {
       enTitle: 'MYS PLANET PROFILE',
       title: `${displayName} · 星布谷地名片`,
@@ -340,6 +425,7 @@ export class MysQuery extends PlanetPlugin {
         : `米游社 UID ${mysUid}`,
       sourceLabel: cookie ? '米游社战绩名片' : '米游社公开资料',
       nickname: displayName,
+      galaxyName,
       role: displayUid
         ? {
             nickname: displayName,
@@ -349,22 +435,31 @@ export class MysQuery extends PlanetPlugin {
             isPublic: hygCard?.is_public,
           }
         : null,
+      collectionSummary,
+      categoryStats,
       cardStats,
       notice: !cookie
         ? '提示：当前未检测到米游社 Cookie，绑定后可查看游戏战绩名片。'
-        : cardStats.length === 0
+        : !hasAnyCardData
           ? '提示：暂未获取到战绩名片数据，可能是米游社未公开战绩展示。'
           : undefined,
     }
 
     const fbLines = [
       `【${profileData.title}】`,
+      ...(galaxyName ? [`当前星系：${galaxyName}`] : []),
       ...(profileData.role
         ? [
             `角色：${profileData.role.nickname} (UID ${profileData.role.uid} · ${profileData.role.region}${profileData.role.level != null ? ` · Lv.${profileData.role.level}` : ''})`,
           ]
         : []),
       ...cardStats.map((s: any) => `  · ${s.name}：${s.value}`),
+      ...(collectionSummary
+        ? [
+            `万象收藏：${collectionSummary.score ? `收藏值 ${collectionSummary.score} · ` : ''}${collectionSummary.collected ? `已收集 ${collectionSummary.collected}` : ''}${collectionSummary.rate ? ` · 收集度 ${collectionSummary.rate}` : ''}`,
+          ]
+        : []),
+      ...categoryStats.map((s: any) => `  · ${s.name}：${s.value}`),
     ]
 
     return this.replyRender('mysProfile/index.html', profileData, fbLines.join('\n'))

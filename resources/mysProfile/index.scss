@@ -114,29 +114,100 @@
   }
 }
 
+.galaxy-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: rgba(11, 23, 44, 0.45);
+  border: 1px solid rgba(169, 230, 208, 0.22);
+
+  .galaxy-lbl {
+    font-size: 0.78em;
+    font-weight: 700;
+    color: #cfe0d8;
+  }
+}
+
+.collection-panel {
+  background: linear-gradient(135deg, rgba(255, 203, 92, 0.12), rgba(93, 206, 169, 0.12));
+  border-color: rgba(255, 209, 128, 0.32);
+}
+
+.collection-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 10px;
+
+  .collection-title {
+    font-size: 1.05em;
+    font-weight: 800;
+    color: #ffe8a3;
+    letter-spacing: 0.04em;
+  }
+
+  .collection-metrics {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+
+    .metric-item {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 10px;
+      background: rgba(11, 23, 44, 0.48);
+      border: 1px solid rgba(169, 230, 208, 0.25);
+
+      .metric-lbl {
+        font-size: 0.7em;
+        color: #a9e6d0;
+        font-weight: 700;
+      }
+
+      .metric-val {
+        font-size: 1.05em;
+        font-weight: 800;
+        color: #fff6d6;
+      }
+    }
+  }
+}
+
+.category-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
 .card-stats-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
+}
 
-  .card-stat-box {
-    padding: 10px 12px;
-    border-radius: 10px;
-    background: linear-gradient(135deg, rgba(16, 33, 62, 0.65), rgba(32, 69, 79, 0.45));
-    border: 1px solid rgba(169, 230, 208, 0.22);
-    text-align: center;
+.card-stat-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(16, 33, 62, 0.65), rgba(32, 69, 79, 0.45));
+  border: 1px solid rgba(169, 230, 208, 0.22);
+  text-align: center;
 
-    .card-stat-val {
-      font-size: 1.08em;
-      font-weight: 800;
-      color: #fff6d6;
-    }
+  .card-stat-val {
+    font-size: 1.08em;
+    font-weight: 800;
+    color: #fff6d6;
+  }
 
-    .card-stat-name {
-      font-size: 0.66em;
-      color: #bfe8d9;
-      margin-top: 3px;
-    }
+  .card-stat-name {
+    font-size: 0.66em;
+    color: #bfe8d9;
+    margin-top: 3px;
   }
 }
 

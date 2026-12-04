@@ -35,12 +35,16 @@ export const HYG_LUNA_HOME_API = `${OLD_URL}/event/luna/home`
 export const HYG_LUNA_INFO_API = `${OLD_URL}/event/luna/info`
 export const HYG_LUNA_SIGN_API = `${OLD_URL}/event/luna/sign`
 
-/** @reserved 星布谷地战绩接口前缀（占位，待官方开放后替换为真实路径） */
-export const HYG_API = `${NEW_URL}/event/game_record_hyg/api/hyg`
-/** @reserved 星布谷地战绩总览 */
+/** 星布谷地战绩接口前缀（实测位于 api-takumi.mihoyo.com/event/game_record_hyg/api/hyg） */
+export const HYG_API = `${OLD_URL}/event/game_record_hyg/api/hyg`
+/** 星布谷地战绩总览（万象收藏 / 6 栏图鉴 / 成就 / 背景） */
 export const HYG_INDEX_API = `${HYG_API}/index`
-/** @reserved 星布谷地实时便签/体力 */
-export const HYG_NOTE_API = `${HYG_API}/note`
+/** 星布谷地角色基础信息（星系 / 露卡树等级 / 累计登录天数） */
+export const HYG_ROLE_BASIC_API = `${HYG_API}/role/basicInfo`
+/** 星布谷地友邻基础信息 */
+export const HYG_NPC_BASIC_API = `${HYG_API}/npc/basic`
+/** @reserved 星布谷地实时便签/体力（预留占位） */
+export const HYG_NOTE_API = `${NEW_URL}/event/game_record_hyg/api/hyg/note`
 /** @reserved 星布谷地抽卡/祈愿记录 */
 export const HYG_GACHA_RECORD_API = `${HYG_API}/gacha_record`
 /** @reserved 星布谷地月度/星路札记 */

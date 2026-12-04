@@ -351,12 +351,45 @@ test('MysQuery binds cookie, queries profile/record card, and executes daily sig
                 level: 12,
                 is_public: true,
                 data: [
-                  { name: '活跃天数', value: '1' },
-                  { name: '友邻数', value: '4' },
-                  { name: '图鉴收集', value: '36' },
+                  { name: '入住天数', value: '1' },
+                  { name: '入住友邻数', value: '0' },
+                  { name: '万象收藏完成度', value: '1.1 %' },
+                  { name: '房屋评分', value: '0' },
                 ],
               },
             ],
+          },
+        }
+      }
+      if (url.includes('/event/game_record_hyg/api/hyg/index')) {
+        return {
+          retcode: 0,
+          message: 'OK',
+          data: {
+            codex: {
+              codex_score: '270',
+              total_progress: { cur: '26', total: '2283', percent: 1.1 },
+              list: [
+                { id: 1, name: '动物', cur: '0', total: '269' },
+                { id: 2, name: '植物', cur: '2', total: '202' },
+                { id: 3, name: '食物', cur: '0', total: '157' },
+                { id: 4, name: '家具', cur: '0', total: '953' },
+                { id: 5, name: '服饰', cur: '24', total: '686' },
+                { id: 6, name: '材料', cur: '0', total: '16' },
+              ],
+            },
+          },
+        }
+      }
+      if (url.includes('/event/game_record_hyg/api/hyg/role/basicInfo')) {
+        return {
+          retcode: 0,
+          message: 'OK',
+          data: {
+            nickname: '春哥',
+            region: 'prod_gf_cn',
+            planet_tree_level: 1,
+            galaxy_name: '塔法',
           },
         }
       }
@@ -419,7 +452,15 @@ test('MysQuery binds cookie, queries profile/record card, and executes daily sig
     await dispatchApp(MysQuery, profEv)
     assert.equal(profEv._renders.length, 1)
     assert.equal(profEv._renders[0].tplPath, 'mysProfile/index.html')
-    assert.equal(profEv._renders[0].payload.cardStats.length, 3)
+    assert.equal(profEv._renders[0].payload.galaxyName, '塔法星系')
+    assert.equal(profEv._renders[0].payload.collectionSummary.score, '270')
+    assert.equal(profEv._renders[0].payload.collectionSummary.collected, '26/2283')
+    assert.equal(profEv._renders[0].payload.collectionSummary.rate, '1.1%')
+    assert.equal(profEv._renders[0].payload.categoryStats.length, 6)
+    assert.equal(profEv._renders[0].payload.cardStats.length, 4)
+    assert.deepEqual(profEv._renders[0].payload.cardStats.map(s => s.name), ['已入住', '入住友邻数', '露卡树', '房屋评分'])
+    assert.equal(profEv._renders[0].payload.cardStats[0].value, '1天')
+    assert.equal(profEv._renders[0].payload.cardStats[2].value, '1级')
     assert.equal(profEv._renders[0].payload.role.uid, '1008601')
 
     const signEv = createMockEvent({ msg: 'p签到', user_id: 888888 })

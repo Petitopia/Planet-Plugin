@@ -163,11 +163,20 @@ export default class HygApiTool {
           'x-rpc-client_type': '4',
         },
       },
-      /** @reserved 星布谷地战绩总览（预留占位，实际路径肯定与 ZZZ 不同） */
+      /** 星布谷地战绩总览（万象收藏、6 栏图鉴收集、背景） */
       hygIndex: {
-        url: `${this.hostRecord}event/game_record_hyg/api/hyg/index`,
-        query: `lang=zh-cn&role_id=${this.uid}&server=${this.server}`,
-        reserved: true,
+        url: `${this.host}event/game_record_hyg/api/hyg/index`,
+        query: `uid=${this.uid}&region=${this.server}`,
+      },
+      /** 星布谷地角色基础信息（星系、露卡树等级、累计登录天数） */
+      hygRoleBasicInfo: {
+        url: `${this.host}event/game_record_hyg/api/hyg/role/basicInfo`,
+        query: `uid=${this.uid}&region=${this.server}`,
+      },
+      /** 星布谷地友邻基础信息 */
+      hygNpcBasic: {
+        url: `${this.host}event/game_record_hyg/api/hyg/npc/basic`,
+        query: `uid=${this.uid}&region=${this.server}`,
       },
       /** @reserved 星布谷地实时便签/体力（预留占位） */
       hygNote: {

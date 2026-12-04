@@ -498,6 +498,27 @@ export default class MysHygApi {
   }
 
   /**
+   * 查询星布谷地战绩总览（万象收藏值、总进度、6 栏分类统计）
+   */
+  async getHygIndex() {
+    return this.getData('hygIndex')
+  }
+
+  /**
+   * 查询星布谷地角色基础信息（星系、露卡树等级、累计登录天数等）
+   */
+  async getHygRoleBasicInfo() {
+    return this.getData('hygRoleBasicInfo')
+  }
+
+  /**
+   * 查询星布谷地友邻基础信息
+   */
+  async getHygNpcBasic() {
+    return this.getData('hygNpcBasic')
+  }
+
+  /**
    * 获取星布谷地米游社本月签到奖励列表
    */
   async getSignHome(actId = HYG_SIGN_ACT_ID) {
