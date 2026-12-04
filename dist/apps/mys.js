@@ -30,10 +30,13 @@ registerHelpModule({
     ],
 });
 let customApiFactory = null;
-function createApi(uid, cookie = '', option = {}) {
+export function createMysApi(uid, cookie = '', option = {}) {
     if (customApiFactory)
         return customApiFactory(uid, cookie, option);
     return new MysHygApi(uid, cookie, option);
+}
+function createApi(uid, cookie = '', option = {}) {
+    return createMysApi(uid, cookie, option);
 }
 async function resolveSharedMysCks(e, targetQq) {
     const selfQq = String(e?.user_id || '');
@@ -106,9 +109,56 @@ async function resolveSharedMysCks(e, targetQq) {
     }
     return out;
 }
-async function resolveSharedMysCk(e, targetQq) {
+export async function resolveSharedMysCk(e, targetQq) {
     const list = await resolveSharedMysCks(e, targetQq);
     return list[0] || null;
+}
+export async function resolveHygUserContext(e, qq) {
+    const shared = await resolveSharedMysCk(e, qq);
+    const cookie = shared?.cookie || '';
+    if (!cookie) {
+        return {
+            ok: false,
+            reason: '未检测到米游社 Cookie。请先通过云崽通用绑定（如 #扫码登录 / #绑定cookie），或私聊发送「p绑定ck <Cookie>」。',
+        };
+    }
+    const active = getActive(qq);
+    let uid = active?.uid || '';
+    let gameName = active?.gameName || '';
+    let region = active?.region || '';
+    if (!uid) {
+        try {
+            const rolesRes = await createMysApi('0', cookie, shared?.device ? { device: shared.device } : {}).getUserGameRoles(true);
+            const list = Array.isArray(rolesRes?.data?.list) ? rolesRes.data.list : [];
+            const chosen = list.find((r) => r?.is_chosen) || list[0];
+            if (chosen?.game_uid) {
+                uid = String(chosen.game_uid);
+                gameName = String(chosen.nickname || '');
+                region = String(chosen.region || '');
+            }
+        }
+        catch {
+        }
+    }
+    if (!uid) {
+        return {
+            ok: false,
+            reason: '未检测到已绑定的星布谷地角色 UID，请先发送「p绑定 <游戏名> <UID> <星空码>」或确认米游社已绑定角色。',
+        };
+    }
+    const api = createMysApi(uid, cookie, {
+        ...(shared?.device ? { device: shared.device } : {}),
+        ...(region ? { server: region } : {}),
+    });
+    return {
+        ok: true,
+        uid,
+        cookie,
+        gameName,
+        region: api.server,
+        ...(shared?.device ? { device: shared.device } : {}),
+        api,
+    };
 }
 export class MysQuery extends PlanetPlugin {
     constructor() {
@@ -456,33 +506,12 @@ export class MysQuery extends PlanetPlugin {
     }
     async dailySign() {
         const qq = String(this.e.user_id);
-        const shared = await resolveSharedMysCk(this.e, qq);
-        const cookie = shared?.cookie || '';
-        if (!cookie) {
-            await this.reply('未检测到米游社 Cookie。请先通过云崽通用绑定（如 #扫码登录 / #绑定cookie），或私聊发送「p绑定ck <Cookie>」。');
+        const ctx = await resolveHygUserContext(this.e, qq);
+        if (!ctx.ok) {
+            await this.reply(ctx.reason);
             return true;
         }
-        const active = getActive(qq);
-        let uid = active?.uid || '';
-        let gameName = active?.gameName || '';
-        if (!uid) {
-            try {
-                const rolesRes = await createApi('0', cookie, shared?.device ? { device: shared.device } : {}).getUserGameRoles(true);
-                const list = Array.isArray(rolesRes?.data?.list) ? rolesRes.data.list : [];
-                const chosen = list.find((r) => r?.is_chosen) || list[0];
-                if (chosen?.game_uid) {
-                    uid = String(chosen.game_uid);
-                    gameName = String(chosen.nickname || '');
-                }
-            }
-            catch {
-            }
-        }
-        if (!uid) {
-            await this.reply('未检测到已绑定的星布谷地角色 UID，请先发送「p绑定 <游戏名> <UID> <星空码>」或确认米游社已绑定角色。');
-            return true;
-        }
-        const api = createApi(uid, cookie, shared?.device ? { device: shared.device } : {});
+        const { api, uid, gameName } = ctx;
         let signInfo = {};
         let justSigned = false;
         let statusText = '';

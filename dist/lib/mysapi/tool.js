@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import _ from 'lodash';
 import settings from '../settings.js';
-import { BBS_API, HYG_BBS_FORUM_OFFICIAL, HYG_BBS_GIDS, HYG_GAME_BIZ_CN, HYG_GAME_BIZ_OS, HYG_SERVER_CN, HYG_SIGN_ACT_ID, HYG_SIGN_GAME, NEW_URL, OLD_URL, OS_ACCOUNT_API, OS_HOST, OS_PUBLIC_DATA_API, OS_RECORD_HOST, PUBLIC_DATA_API, } from './api.js';
+import { BBS_API, HYG_BBS_FORUM_OFFICIAL, HYG_BBS_GIDS, HYG_GAME_BIZ_CN, HYG_GAME_BIZ_OS, HYG_SDK_OS_URL, HYG_SDK_URL, HYG_SERVER_CN, HYG_SIGN_ACT_ID, HYG_SIGN_GAME, NEW_URL, OLD_URL, OS_ACCOUNT_API, OS_HOST, OS_PUBLIC_DATA_API, OS_RECORD_HOST, PUBLIC_DATA_API, } from './api.js';
 function generateSeed(length = 19) {
     const chars = '0123456789abcdef';
     let out = '';
@@ -347,6 +347,34 @@ export default class HygApiTool {
                 url: `${this.hostRecord}event/game_record_hyg/api/hyg/gacha_record`,
                 query: `lang=zh-cn&uid=${this.uid}&region=${this.server}&gacha_type=${data.gachaType ?? data.type ?? ''}&end_id=${data.endId ?? 0}`,
                 reserved: true,
+            },
+            hygExchangeCdkey: {
+                url: `${this.isCnServer() ? HYG_SDK_URL : HYG_SDK_OS_URL}/common/apicdkey/api/webExchangeCdkeyRisk`,
+                body: {
+                    cdkey: String(data.cdkey || '').trim(),
+                    game_biz: this.gameBiz,
+                    region: this.server,
+                    uid: this.uid,
+                    lang: 'zh-cn',
+                },
+                headers: {
+                    Accept: 'application/json',
+                    ...(this.isCnServer() ? { 'x-rpc-app_id': 'bll8iq97cem8' } : {}),
+                    'x-rpc-client_type': '5',
+                    'x-rpc-game_biz': this.gameBiz,
+                },
+                noDs: true,
+            },
+            hygExchangeCdkeyFallback: {
+                url: `${this.isCnServer() ? HYG_SDK_URL : HYG_SDK_OS_URL}/common/apicdkey/api/webExchangeCdkey`,
+                query: `uid=${this.uid}&region=${this.server}&cdkey=${encodeURIComponent(String(data.cdkey || '').trim())}&game_biz=${this.gameBiz}&lang=zh-cn&t=${Date.now()}`,
+                headers: {
+                    Accept: 'application/json',
+                    ...(this.isCnServer() ? { 'x-rpc-app_id': 'bll8iq97cem8' } : {}),
+                    'x-rpc-client_type': '5',
+                    'x-rpc-game_biz': this.gameBiz,
+                },
+                noDs: true,
             },
             ...this.hygUrlMap,
         };

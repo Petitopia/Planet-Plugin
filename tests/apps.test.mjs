@@ -32,7 +32,7 @@ const { Neighbor } = await import('../dist/apps/neighbor.js')
 const { Island } = await import('../dist/apps/island.js')
 const { Shop } = await import('../dist/apps/shop.js')
 const { News } = await import('../dist/apps/news.js')
-const { Code } = await import('../dist/apps/code.js')
+const { Code, setRedeemBatchDelayMs } = await import('../dist/apps/code.js')
 const { PlanetShare } = await import('../dist/apps/planet.js')
 const { Reminder } = await import('../dist/apps/reminder.js')
 const { Ask } = await import('../dist/apps/ask.js')
@@ -498,5 +498,98 @@ test('MysQuery binds cookie, queries profile/record card, and executes daily sig
     assert.equal(sharedCkEv._renders[0].payload.role.uid, '1008601')
   } finally {
     setMysApiFactory(null)
+  }
+})
+
+test('Code redeems a single cdkey and batch-redeems all compatible active codes with Redis cache', async () => {
+  const calledCodes = []
+  const redisMap = new Map()
+  const origRedis = globalThis.redis
+  globalThis.redis = {
+    get: async key => redisMap.get(key) ?? null,
+    set: async (key, val) => { redisMap.set(key, val) },
+  }
+  setRedeemBatchDelayMs(0)
+  setMysApiFactory((uid, cookie, option = {}) => new MysHygApi(uid, cookie, {
+    ...option,
+    fetcher: async (url, init = {}) => {
+      if (url.includes('getUserGameRolesByCookie')) {
+        return {
+          retcode: 0,
+          message: 'OK',
+          data: {
+            list: [
+              { game_biz: 'hyg_cn', region: 'prod_gf_cn', region_name: '星海官服', game_uid: '100193020', nickname: '春哥', level: 3, is_chosen: true },
+            ],
+          },
+        }
+      }
+      if (url.includes('webExchangeCdkeyRisk') || url.includes('webExchangeCdkey')) {
+        const body = init.body ? JSON.parse(init.body) : {}
+        const cdkey = body.cdkey || new URL(url).searchParams.get('cdkey') || ''
+        calledCodes.push(cdkey)
+        if (cdkey === 'XBGD1204') {
+          return { retcode: -2017, message: '兑换码已被使用', data: null }
+        }
+        if (cdkey === 'XBGD1204CC') {
+          return { retcode: -2001, message: '兑换码已过期', data: null }
+        }
+        return { retcode: 0, message: 'OK', data: { msg: '兑换成功，请前往游戏内邮箱领取' } }
+      }
+      return { retcode: 0, message: 'OK', data: {} }
+    },
+  }))
+
+  const sharedUser = {
+    mysUsers: {
+      '378227988': {
+        ltuid: '378227988',
+        ck: 'ltuid_v2=378227988; cookie_token_v2=shared_token',
+      },
+    },
+  }
+
+  try {
+    const hintEv = createMockEvent({ msg: 'p兑换码使用', user_id: 666666, user: sharedUser })
+    await dispatchApp(Code, hintEv)
+    assert.match(hintEv._replies[0], /用法：p兑换码使用/)
+
+    const singleEv = createMockEvent({ msg: 'p兑换码使用 XBGD1204', user_id: 666666, user: sharedUser })
+    await dispatchApp(Code, singleEv)
+    assert.match(singleEv._replies[0], /已使用/)
+    assert.match(singleEv._replies[0], /兑换码已被使用/)
+
+    // 单码已使用会被缓存到 PLANET:CDKEY:100193020:USED，一键兑换自动跳过
+    calledCodes.length = 0
+    const batchEv = createMockEvent({ msg: 'p一键兑换', user_id: 666666, user: sharedUser })
+    await dispatchApp(Code, batchEv)
+    assert.ok(batchEv._replies.length >= 1)
+    assert.match(batchEv._replies[0], /开始一键兑换，本次需请求 5 个兑换码（已跳过 1 个已兑换缓存）/)
+    assert.equal(batchEv._renders.length, 1)
+    assert.equal(batchEv._renders[0].tplPath, 'card/index.html')
+    assert.equal(batchEv._renders[0].payload.title, '星布谷地 · 一键兑换结果')
+    assert.ok(!calledCodes.includes('XBGD1204'))
+    assert.ok(!calledCodes.includes('PTPL1204'))
+    assert.equal(batchEv._renders[0].payload.sections.length, 2)
+    assert.match(batchEv._renders[0].payload.sections[0].badge, /成功 4 个/)
+    assert.equal(batchEv._renders[0].payload.sections[1].title, '已跳过（非当前区服）')
+
+    const cachedRaw = redisMap.get('PLANET:CDKEY:100193020:USED')
+    assert.ok(cachedRaw)
+    const cachedList = JSON.parse(cachedRaw)
+    assert.ok(cachedList.includes('XBGD1204'))
+    assert.ok(cachedList.includes('XBGD4399ICON'))
+    assert.ok(!cachedList.includes('XBGD1204CC'))
+
+    // 再次一键兑换时，4 个成功 + 1 个已使用全走缓存跳过，仅请求过期的 XBGD1204CC
+    calledCodes.length = 0
+    const batchEv2 = createMockEvent({ msg: 'p一键兑换', user_id: 666666, user: sharedUser })
+    await dispatchApp(Code, batchEv2)
+    assert.deepEqual(calledCodes, ['XBGD1204CC'])
+    assert.match(batchEv2._replies[0], /本次需请求 1 个兑换码（已跳过 5 个已兑换缓存）/)
+  } finally {
+    globalThis.redis = origRedis
+    setMysApiFactory(null)
+    setRedeemBatchDelayMs(6000)
   }
 })

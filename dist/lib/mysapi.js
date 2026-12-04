@@ -240,7 +240,7 @@ export default class MysHygApi {
         }
         if (noDs) {
             delete headers.DS;
-            if (bodyObj && (reqData.deviceId || this._device)) {
+            if (bodyObj && type !== 'hygExchangeCdkey' && (reqData.deviceId || this._device)) {
                 bodyObj = {
                     ...bodyObj,
                     device_id: reqData.deviceId || this._device,
@@ -436,6 +436,21 @@ export default class MysHygApi {
                 }
                 : undefined,
         });
+    }
+    async exchangeCdkey(cdkey) {
+        const code = String(cdkey || '').trim();
+        if (!code) {
+            throw new Error('[HYG] 兑换码不能为空');
+        }
+        try {
+            return await this.getData('hygExchangeCdkey', { cdkey: code });
+        }
+        catch (err) {
+            if (err instanceof MysError) {
+                throw err;
+            }
+            return this.getData('hygExchangeCdkeyFallback', { cdkey: code });
+        }
     }
     async getDeviceFp() {
         return this.getData('getFp');
