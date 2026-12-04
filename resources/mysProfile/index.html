@@ -1,0 +1,32 @@
+{{extend defaultLayout}}
+
+{{block 'css'}}
+<link rel="stylesheet" href="{{@sys.currentPath}}/index.css">
+{{/block}}
+
+{{block 'main'}}
+<% include(sys.header, {
+  sys: sys,
+  en: enTitle || 'MYS PLANET PROFILE',
+  cn: title || '星布谷地名片',
+  subtitle: subtitle,
+  sourceLabel: sourceLabel
+}) %>
+
+{{if cardStats && cardStats.length}}
+<div class="glass-panel record-card">
+  <div class="card-stats-grid">
+    {{each cardStats item idx}}
+    <div class="card-stat-box">
+      <div class="card-stat-val">{{item.value}}</div>
+      <div class="card-stat-name">{{item.name}}</div>
+    </div>
+    {{/each}}
+  </div>
+</div>
+{{/if}}
+
+{{if notice}}
+<div class="notice-banner">{{notice}}</div>
+{{/if}}
+{{/block}}

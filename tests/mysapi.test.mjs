@@ -251,3 +251,40 @@ test('HygMiyousheClient defaults to gids=10 / forumId=949 and merges home/new + 
   assert.equal(hotOnly.length, 1)
   assert.equal(hotOnly[0].id, 'mys-hyg-79881916')
 })
+
+test('MysHygApi builds real hyg_cn sign, gameRecordCard, and bbsUserFullInfo requests', async () => {
+  const api = new MysHygApi('1000001', 'ltuid_v2=378227988; cookie_token_v2=xyz', {
+    device: 'test-device-uuid',
+  })
+
+  const cardReq = api.getUrl('gameRecordCard', { query: { uid: '378227988' } })
+  assert.ok(cardReq)
+  assert.equal(cardReq.reserved, false)
+  assert.match(cardReq.url, /game_record\/app\/card\/wapi\/getGameRecordCard\?uid=378227988/)
+  assert.ok(cardReq.headers.DS)
+
+  const bbsUserReq = api.getUrl('bbsUserFullInfo', { query: { uid: '378227988', gids: 10 } })
+  assert.ok(bbsUserReq)
+  assert.equal(bbsUserReq.headers.Referer, 'https://www.miyoushe.com/')
+  assert.equal(bbsUserReq.headers['x-rpc-client_type'], '4')
+  assert.equal(bbsUserReq.headers.DS, undefined)
+
+  const signHomeReq = api.getUrl('hygSignHome')
+  assert.ok(signHomeReq)
+  assert.equal(signHomeReq.reserved, false)
+  assert.equal(signHomeReq.headers['x-rpc-signgame'], 'hyg')
+  assert.match(signHomeReq.url, /event\/luna\/home\?lang=zh-cn&act_id=e202611241658231/)
+
+  const signInfoReq = api.getUrl('hygSignInfo')
+  assert.ok(signInfoReq)
+  assert.equal(signInfoReq.reserved, false)
+  assert.equal(signInfoReq.headers['x-rpc-signgame'], 'hyg')
+  assert.match(signInfoReq.url, /event\/luna\/info\?lang=zh-cn&act_id=e202611241658231&region=prod_gf_cn&uid=1000001/)
+
+  const signReq = api.getUrl('hygSign')
+  assert.ok(signReq)
+  assert.equal(signReq.method, 'POST')
+  assert.equal(signReq.reserved, false)
+  assert.equal(signReq.headers['x-rpc-signgame'], 'hyg')
+  assert.equal(JSON.parse(signReq.body).act_id, 'e202611241658231')
+})

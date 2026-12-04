@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import _ from 'lodash';
 import md5 from 'md5';
 import settings from './settings.js';
-import { HYG_GAME_BIZ_CN, HYG_SERVER_CN } from './mysapi/api.js';
+import { HYG_BBS_GIDS, HYG_GAME_BIZ_CN, HYG_SERVER_CN, HYG_SIGN_ACT_ID } from './mysapi/api.js';
 import { MysError } from './mysapi/error.js';
 import HygApiTool from './mysapi/tool.js';
 function randomString(length = 6) {
@@ -146,8 +146,8 @@ export default class MysHygApi {
         if (query) {
             url += url.includes('?') ? `&${query}` : `?${query}`;
         }
+        let extraQuery = '';
         if (reqData.query) {
-            let extraQuery = '';
             if (typeof reqData.query === 'object') {
                 const parts = [];
                 for (const [key, val] of Object.entries(reqData.query)) {
@@ -174,9 +174,13 @@ export default class MysHygApi {
                 url += url.includes('?') ? `&${extraQuery}` : `?${extraQuery}`;
             }
         }
+        const dsQuery = [query, extraQuery].filter(Boolean).join('&');
         let bodyObj = target.body ? { ...target.body } : undefined;
         let bodyStr = bodyObj ? JSON.stringify(bodyObj) : '';
-        let headers = this.getHeaders(query, bodyStr);
+        let headers = this.getHeaders(dsQuery, bodyStr);
+        if (target.headers) {
+            headers = { ...headers, ...target.headers };
+        }
         if (reqData.headers) {
             headers = { ...headers, ...reqData.headers };
         }
@@ -232,7 +236,7 @@ export default class MysHygApi {
             };
         }
         else if (!dsSalt) {
-            headers.DS = this.getDs(query, bodyStr);
+            headers.DS = this.getDs(dsQuery, bodyStr);
         }
         if (noDs) {
             delete headers.DS;
@@ -374,8 +378,55 @@ export default class MysHygApi {
         }
         return checked;
     }
-    async getUserGameRoles() {
-        return this.getData('hygUser');
+    async getUserGameRoles(listAll = false) {
+        return this.getData(listAll ? 'hygUserList' : 'hygUser');
+    }
+    async getGameRecordCard(ltuid) {
+        const uid = ltuid || MysHygApi.getLtuid(this.cookie);
+        if (!uid) {
+            throw new Error('[HYG] 缺少米游社 UID (ltuid)，请先绑定 Cookie');
+        }
+        return this.getData('gameRecordCard', { query: { uid } });
+    }
+    async getBbsUserFullInfo(mysUid) {
+        return this.getData('bbsUserFullInfo', {
+            query: { uid: mysUid, gids: HYG_BBS_GIDS },
+        });
+    }
+    async searchBbsUser(keyword) {
+        return this.getData('bbsSearchUser', {
+            query: { keyword: encodeURIComponent(keyword), gids: HYG_BBS_GIDS },
+        });
+    }
+    async getSignHome(actId = HYG_SIGN_ACT_ID) {
+        return this.getData('hygSignHome', {
+            endpointOverrides: actId !== HYG_SIGN_ACT_ID
+                ? { hygSignHome: { query: `lang=zh-cn&act_id=${actId}` } }
+                : undefined,
+        });
+    }
+    async getSignInfo(actId = HYG_SIGN_ACT_ID) {
+        return this.getData('hygSignInfo', {
+            endpointOverrides: actId !== HYG_SIGN_ACT_ID
+                ? { hygSignInfo: { query: `lang=zh-cn&act_id=${actId}&region=${this.server}&uid=${this.uid}` } }
+                : undefined,
+        });
+    }
+    async sign(actId = HYG_SIGN_ACT_ID) {
+        return this.getData('hygSign', {
+            endpointOverrides: actId !== HYG_SIGN_ACT_ID
+                ? {
+                    hygSign: {
+                        body: {
+                            act_id: actId,
+                            region: this.server,
+                            uid: this.uid,
+                            lang: 'zh-cn',
+                        },
+                    },
+                }
+                : undefined,
+        });
     }
     async getDeviceFp() {
         return this.getData('getFp');

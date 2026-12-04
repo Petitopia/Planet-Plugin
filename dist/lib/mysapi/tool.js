@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import _ from 'lodash';
 import settings from '../settings.js';
-import { BBS_API, HYG_BBS_FORUM_OFFICIAL, HYG_BBS_GIDS, HYG_GAME_BIZ_CN, HYG_GAME_BIZ_OS, HYG_SERVER_CN, NEW_URL, OLD_URL, OS_ACCOUNT_API, OS_HOST, OS_PUBLIC_DATA_API, OS_RECORD_HOST, PUBLIC_DATA_API, } from './api.js';
+import { BBS_API, HYG_BBS_FORUM_OFFICIAL, HYG_BBS_GIDS, HYG_GAME_BIZ_CN, HYG_GAME_BIZ_OS, HYG_SERVER_CN, HYG_SIGN_ACT_ID, HYG_SIGN_GAME, NEW_URL, OLD_URL, OS_ACCOUNT_API, OS_HOST, OS_PUBLIC_DATA_API, OS_RECORD_HOST, PUBLIC_DATA_API, } from './api.js';
 function generateSeed(length = 19) {
     const chars = '0123456789abcdef';
     let out = '';
@@ -48,6 +48,13 @@ export default class HygApiTool {
                 url: `${this.host}binding/api/getUserGameRolesByCookie`,
                 query: `game_biz=${this.gameBiz}&region=${this.server}&game_uid=${this.uid}`,
             },
+            hygUserList: {
+                url: `${this.host}binding/api/getUserGameRolesByCookie`,
+                query: `game_biz=${this.gameBiz}`,
+            },
+            gameRecordCard: {
+                url: `${this.hostRecord}game_record/app/card/wapi/getGameRecordCard`,
+            },
             bbsForumPosts: {
                 url: `${this.hostBbs || `${BBS_API}/`}post/wapi/getForumPostList`,
                 query: `forum_id=${HYG_BBS_FORUM_OFFICIAL}&gids=${HYG_BBS_GIDS}&is_good=false&is_hot=false&page_size=10&sort_type=1`,
@@ -57,6 +64,33 @@ export default class HygApiTool {
                 url: `${this.hostBbs || `${BBS_API}/`}apihub/api/home/new`,
                 query: `gids=${HYG_BBS_GIDS}&parts=1%2C3%2C4&device=OnePlus%20IN2025&cpu=placeholder&version=3`,
                 noDs: true,
+            },
+            bbsUserFullInfo: {
+                url: `${this.hostBbs || `${BBS_API}/`}user/wapi/getUserFullInfo`,
+                noDs: true,
+                headers: {
+                    Referer: 'https://www.miyoushe.com/',
+                    Origin: 'https://www.miyoushe.com',
+                    'x-rpc-client_type': '4',
+                },
+            },
+            bbsSearchUser: {
+                url: `${this.hostBbs || `${BBS_API}/`}user/wapi/searchUser`,
+                noDs: true,
+                headers: {
+                    Referer: 'https://www.miyoushe.com/',
+                    Origin: 'https://www.miyoushe.com',
+                    'x-rpc-client_type': '4',
+                },
+            },
+            bbsPostFull: {
+                url: `${this.hostBbs || `${BBS_API}/`}post/wapi/getPostFull`,
+                noDs: true,
+                headers: {
+                    Referer: 'https://www.miyoushe.com/',
+                    Origin: 'https://www.miyoushe.com',
+                    'x-rpc-client_type': '4',
+                },
             },
             hygIndex: {
                 url: `${this.hostRecord}event/game_record_hyg/api/hyg/index`,
@@ -73,20 +107,32 @@ export default class HygApiTool {
                 query: `uid=${this.uid}&region=${this.server}`,
                 reserved: true,
             },
+            hygSignHome: {
+                url: `${this.host}event/luna/home`,
+                query: `lang=zh-cn&act_id=${HYG_SIGN_ACT_ID}`,
+                noDs: true,
+                headers: {
+                    'x-rpc-signgame': HYG_SIGN_GAME,
+                },
+            },
             hygSignInfo: {
                 url: `${this.host}event/luna/info`,
-                query: `lang=zh-cn&act_id=&region=${this.server}&uid=${this.uid}`,
-                reserved: true,
+                query: `lang=zh-cn&act_id=${HYG_SIGN_ACT_ID}&region=${this.server}&uid=${this.uid}`,
+                headers: {
+                    'x-rpc-signgame': HYG_SIGN_GAME,
+                },
             },
             hygSign: {
                 url: `${this.host}event/luna/sign`,
                 body: {
-                    act_id: '',
+                    act_id: HYG_SIGN_ACT_ID,
                     region: this.server,
                     uid: this.uid,
                     lang: 'zh-cn',
                 },
-                reserved: true,
+                headers: {
+                    'x-rpc-signgame': HYG_SIGN_GAME,
+                },
             },
         };
     }

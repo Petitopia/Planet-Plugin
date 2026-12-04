@@ -42,4 +42,39 @@ export function getActive(qq) {
     return { qq: String(qq), ...b, nickname: b.nickname || b.gameName || '' };
 }
 export function getEntry(qq) { return loadStore()[String(qq)] || null; }
+export function getMysBind(qq) {
+    const entry = loadStore()[String(qq)];
+    if (!entry?.mys || typeof entry.mys !== 'object')
+        return null;
+    return entry.mys;
+}
+export function setMysBind(qq, data) {
+    const key = String(qq);
+    const store = loadStore();
+    const entry = store[key] || { active: '', bindings: {} };
+    entry.mys = {
+        ...(entry.mys || {}),
+        ...data,
+        updatedAt: new Date().toISOString(),
+    };
+    store[key] = entry;
+    saveStore(store);
+    return entry.mys;
+}
+export function clearMysBind(qq) {
+    const key = String(qq);
+    const store = loadStore();
+    const entry = store[key];
+    if (!entry?.mys)
+        return false;
+    delete entry.mys;
+    if (!Object.keys(entry.bindings || {}).length) {
+        delete store[key];
+    }
+    else {
+        store[key] = entry;
+    }
+    saveStore(store);
+    return true;
+}
 //# sourceMappingURL=accountStore.js.map
