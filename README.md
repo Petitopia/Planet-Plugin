@@ -136,9 +136,9 @@ pnpm build
   <img src="https://contrib.rocks/image?repo=Petitopia/Planet-Plugin" />
 </a>
 
-## Reportbeats
+## Repobeats
 
-![Alt](https://repobeats.axiom.co/api/embed/08302b61124ef34a068d202c7b607df86fc049c1.svg "Repobeats analytics image")
+![Repobeats analytics](https://repobeats.com/Petitopia/Planet-Plugin?theme=light&size=medium&period=30)
 
 ## Star History
 
