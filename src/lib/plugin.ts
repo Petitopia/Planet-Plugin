@@ -49,7 +49,7 @@ export class PlanetPlugin extends plugin {
   async requireBind(): Promise<Planet.BindInfo | null> {
     const bind = this.getBindInfo()
     if (!bind || !bind.uid || !(bind as any).starCode) {
-      await this.reply('发布/提交类功能需先绑定账号（游戏名 + UID + 星空码），请发送：\np绑定 <游戏名> <UID> <星空码>\n例：p绑定 云果 1000001 XBGD1234')
+      await this.reply('发布/提交类功能需先绑定账号（游戏名 + UID + 星空码），请发送：\np绑定 <游戏名> <UID> <星空码>\n例：p绑定 云果 100000001 XBGD1234')
       return null
     }
     return bind
