@@ -132,7 +132,26 @@ p禁用数据源 xbgd
 # 鸣谢
 
 - 架构与工程规范参考 [ZZZure/ZZZ-Plugin](https://github.com/ZZZure/ZZZ-Plugin)
-- 社区生态与公开数据参考：星光小站（xbgd.sanha2333.cn）、杏鲍菇手册（bugubook.cn）、Petit Planet Cookbook（blog.buyan.me）、谷地工坊（petitmaker.com.cn）、布谷工具箱
+- 社区生态与公开数据参考：
+  - [星光小站](https://xbgd.sanha2333.cn)
+  - [杏鲍菇手册](https://bugubook.cn)
+  - [Petit Planet Cookbook](https://blog.buyan.me)
+  - [谷地工坊](https://petitmaker.com.cn)
+  - 布谷工具箱
+
+## 仓库贡献者
+
+<a href="https://github.com/Petitopia/Planet-Plugin/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=Petitopia/Planet-Plugin" />
+</a>
+
+## Reportbeats
+
+![Alt](https://repobeats.axiom.co/api/embed/08302b61124ef34a068d202c7b607df86fc049c1.svg "Repobeats analytics image")
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=Petitopia/Planet-Plugin&type=Date)](https://star-history.com/#Petitopia/Planet-Plugin&Date)
 
 # 其他
 
