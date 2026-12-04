@@ -41,3 +41,46 @@ export function getActive(qq: any) {
 }
 
 export function getEntry(qq: any) { return loadStore()[String(qq)] || null }
+
+export interface MysBindData {
+  cookie?: string
+  mysUid?: string
+  region?: string
+  level?: number
+  updatedAt?: string
+}
+
+export function getMysBind(qq: any): MysBindData | null {
+  const entry = loadStore()[String(qq)]
+  if (!entry?.mys || typeof entry.mys !== 'object') return null
+  return entry.mys
+}
+
+export function setMysBind(qq: any, data: MysBindData) {
+  const key = String(qq)
+  const store = loadStore()
+  const entry = store[key] || { active: '', bindings: {} }
+  entry.mys = {
+    ...(entry.mys || {}),
+    ...data,
+    updatedAt: new Date().toISOString(),
+  }
+  store[key] = entry
+  saveStore(store)
+  return entry.mys
+}
+
+export function clearMysBind(qq: any): boolean {
+  const key = String(qq)
+  const store = loadStore()
+  const entry = store[key]
+  if (!entry?.mys) return false
+  delete entry.mys
+  if (!Object.keys(entry.bindings || {}).length) {
+    delete store[key]
+  } else {
+    store[key] = entry
+  }
+  saveStore(store)
+  return true
+}

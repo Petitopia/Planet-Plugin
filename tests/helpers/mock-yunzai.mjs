@@ -63,6 +63,7 @@ export function createMockEvent(overrides = {}) {
     at: overrides.at,
     img: overrides.img,
     message: overrides.message,
+    user: overrides.user,
     sender: {
       user_id: overrides.user_id ?? 900001,
       nickname: overrides.nickname ?? '测试旅人',

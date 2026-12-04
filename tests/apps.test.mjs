@@ -36,6 +36,8 @@ const { Code } = await import('../dist/apps/code.js')
 const { PlanetShare } = await import('../dist/apps/planet.js')
 const { Reminder } = await import('../dist/apps/reminder.js')
 const { Ask } = await import('../dist/apps/ask.js')
+const { MysQuery, setMysApiFactory } = await import('../dist/apps/mys.js')
+const { default: MysHygApi } = await import('../dist/lib/mysapi.js')
 
 const origFetch = globalThis.fetch
 const mockJson = (data, status = 200) =>
@@ -309,4 +311,151 @@ test('F21 Ask queries siteApi QA helper', async () => {
   await dispatchApp(Ask, hit)
   assert.ok(hit._replies.length >= 2)
   assert.match(hit._replies[1], /星光小站 · 星谷互助问答/)
+})
+
+test('MysQuery binds cookie, queries profile/record card, and executes daily sign', async () => {
+  let signed = false
+  setMysApiFactory((uid, cookie = '') => new MysHygApi(uid, cookie, {
+    fetcher: async url => {
+      if (url.includes('getUserGameRolesByCookie')) {
+        return {
+          retcode: 0,
+          message: 'OK',
+          data: {
+            list: [
+              {
+                game_biz: 'hyg_cn',
+                region: 'prod_gf_cn',
+                region_name: '官方服',
+                game_uid: '1008601',
+                nickname: '春哥',
+                level: 12,
+                is_chosen: true,
+              },
+            ],
+          },
+        }
+      }
+      if (url.includes('getGameRecordCard')) {
+        return {
+          retcode: 0,
+          message: 'OK',
+          data: {
+            list: [
+              {
+                game_id: 10,
+                game_role_id: '1008601',
+                nickname: '春哥',
+                region: 'prod_gf_cn',
+                region_name: '官方服',
+                level: 12,
+                is_public: true,
+                data: [
+                  { name: '活跃天数', value: '1' },
+                  { name: '友邻数', value: '4' },
+                  { name: '图鉴收集', value: '36' },
+                ],
+              },
+            ],
+          },
+        }
+      }
+      if (url.includes('getUserFullInfo')) {
+        return {
+          retcode: 0,
+          message: 'OK',
+          data: {
+            user_info: {
+              uid: '378227988',
+              nickname: '春哥',
+              introduce: '星布谷地开服测试',
+              avatar_url: 'https://img-static.mihoyo.com/avatar.png',
+              level_exps: [{ game_id: 10, level: 5, exp: 200 }],
+              achieve: { like_num: '12', followed_cnt: '34', post_num: '2' },
+            },
+          },
+        }
+      }
+      if (url.includes('event/luna/info')) {
+        return {
+          retcode: 0,
+          message: 'OK',
+          data: { total_sign_day: signed ? 1 : 0, is_sign: signed, sign_cnt_missed: 0 },
+        }
+      }
+      if (url.includes('event/luna/sign')) {
+        signed = true
+        return { retcode: 0, message: 'OK', data: { code: '' } }
+      }
+      if (url.includes('event/luna/home')) {
+        return {
+          retcode: 0,
+          message: 'OK',
+          data: {
+            month: 12,
+            awards: [
+              { name: '和煦花果茶', cnt: 1, icon: 'https://example.com/tea.png' },
+              { name: '碎石', cnt: 5, icon: 'https://example.com/stone.png' },
+            ],
+          },
+        }
+      }
+      return { retcode: 0, message: 'OK', data: {} }
+    },
+  }))
+
+  try {
+    const bindEv = createMockEvent({
+      msg: 'p绑定ck ltuid_v2=378227988; cookie_token_v2=test_token',
+      user_id: 888888,
+      isGroup: false,
+    })
+    await dispatchApp(MysQuery, bindEv)
+    assert.equal(bindEv._renders.length, 1)
+    assert.equal(bindEv._renders[0].tplPath, 'card/index.html')
+    assert.match(bindEv._renders[0].payload.subtitle, /春哥 · UID 1008601/)
+
+    const profEv = createMockEvent({ msg: 'p资料', user_id: 888888 })
+    await dispatchApp(MysQuery, profEv)
+    assert.equal(profEv._renders.length, 1)
+    assert.equal(profEv._renders[0].tplPath, 'mysProfile/index.html')
+    assert.equal(profEv._renders[0].payload.cardStats.length, 3)
+    assert.equal(profEv._renders[0].payload.role.uid, '1008601')
+
+    const signEv = createMockEvent({ msg: 'p签到', user_id: 888888 })
+    await dispatchApp(MysQuery, signEv)
+    assert.equal(signEv._renders.length, 1)
+    assert.equal(signEv._renders[0].tplPath, 'mysSign/index.html')
+    assert.equal(signEv._renders[0].payload.justSigned, true)
+    assert.equal(signEv._renders[0].payload.totalSigned, 1)
+
+    const calEv = createMockEvent({ msg: 'p签到奖励', user_id: 999999 })
+    await dispatchApp(MysQuery, calEv)
+    assert.equal(calEv._renders.length, 1)
+    assert.equal(calEv._renders[0].tplPath, 'mysSign/index.html')
+
+    const unbindEv = createMockEvent({ msg: 'p解绑ck', user_id: 888888 })
+    await dispatchApp(MysQuery, unbindEv)
+    assert.match(unbindEv._replies[0], /已解除当前 QQ 的米游社 Cookie 绑定/)
+
+    const sharedCkEv = createMockEvent({
+      msg: 'p名片',
+      user_id: 777777,
+      user: {
+        mysUsers: {
+          '378227988': {
+            ltuid: '378227988',
+            ck: 'ltuid_v2=378227988; cookie_token_v2=shared_token',
+            device: 'shared-device-id',
+          },
+        },
+      },
+    })
+    await dispatchApp(MysQuery, sharedCkEv)
+    assert.equal(sharedCkEv._renders.length, 1)
+    assert.equal(sharedCkEv._renders[0].tplPath, 'mysProfile/index.html')
+    assert.equal(sharedCkEv._renders[0].payload.role.uid, '1008601')
+  } finally {
+    setMysApiFactory(null)
+  }
 })

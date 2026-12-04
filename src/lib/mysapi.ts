@@ -2,7 +2,7 @@ import crypto from 'crypto'
 import _ from 'lodash'
 import md5 from 'md5'
 import settings from './settings.js'
-import { HYG_GAME_BIZ_CN, HYG_SERVER_CN } from './mysapi/api.js'
+import { HYG_BBS_GIDS, HYG_GAME_BIZ_CN, HYG_SERVER_CN, HYG_SIGN_ACT_ID } from './mysapi/api.js'
 import { MysError, type MysApiResponse } from './mysapi/error.js'
 import HygApiTool, { type EndpointSpec, type HygToolData } from './mysapi/tool.js'
 
@@ -211,8 +211,8 @@ export default class MysHygApi {
       url += url.includes('?') ? `&${query}` : `?${query}`
     }
 
+    let extraQuery = ''
     if (reqData.query) {
-      let extraQuery = ''
       if (typeof reqData.query === 'object') {
         const parts: string[] = []
         for (const [key, val] of Object.entries(reqData.query)) {
@@ -236,10 +236,14 @@ export default class MysHygApi {
       }
     }
 
+    const dsQuery = [query, extraQuery].filter(Boolean).join('&')
     let bodyObj: Record<string, any> | undefined = target.body ? { ...target.body } : undefined
     let bodyStr = bodyObj ? JSON.stringify(bodyObj) : ''
-    let headers = this.getHeaders(query, bodyStr)
+    let headers = this.getHeaders(dsQuery, bodyStr)
 
+    if (target.headers) {
+      headers = { ...headers, ...target.headers }
+    }
     if (reqData.headers) {
       headers = { ...headers, ...reqData.headers }
     }
@@ -297,7 +301,7 @@ export default class MysHygApi {
         Host: 'api-takumi.mihoyo.com',
       }
     } else if (!dsSalt) {
-      headers.DS = this.getDs(query, bodyStr)
+      headers.DS = this.getDs(dsQuery, bodyStr)
     }
 
     if (noDs) {
@@ -458,10 +462,84 @@ export default class MysHygApi {
   }
 
   /**
-   * 查询当前 Cookie 下的星布谷地绑定角色（基于假设的 game_biz = hyg_cn）
+   * 查询当前 Cookie 下的星布谷地绑定角色（game_biz = hyg_cn）
    */
-  async getUserGameRoles() {
-    return this.getData('hygUser')
+  async getUserGameRoles(listAll = false) {
+    return this.getData(listAll ? 'hygUserList' : 'hygUser')
+  }
+
+  /**
+   * 查询米游社个人战绩卡片列表（包含 game_id = 10 星布谷地）
+   */
+  async getGameRecordCard(ltuid?: string) {
+    const uid = ltuid || MysHygApi.getLtuid(this.cookie)
+    if (!uid) {
+      throw new Error('[HYG] 缺少米游社 UID (ltuid)，请先绑定 Cookie')
+    }
+    return this.getData('gameRecordCard', { query: { uid } })
+  }
+
+  /**
+   * 查询米游社社区用户完整资料（公开接口，含星布谷地社区等级）
+   */
+  async getBbsUserFullInfo(mysUid: string) {
+    return this.getData('bbsUserFullInfo', {
+      query: { uid: mysUid, gids: HYG_BBS_GIDS },
+    })
+  }
+
+  /**
+   * 搜索米游社社区用户
+   */
+  async searchBbsUser(keyword: string) {
+    return this.getData('bbsSearchUser', {
+      query: { keyword: encodeURIComponent(keyword), gids: HYG_BBS_GIDS },
+    })
+  }
+
+  /**
+   * 获取星布谷地米游社本月签到奖励列表
+   */
+  async getSignHome(actId = HYG_SIGN_ACT_ID) {
+    return this.getData('hygSignHome', {
+      endpointOverrides:
+        actId !== HYG_SIGN_ACT_ID
+          ? { hygSignHome: { query: `lang=zh-cn&act_id=${actId}` } }
+          : undefined,
+    })
+  }
+
+  /**
+   * 查询星布谷地米游社签到状态
+   */
+  async getSignInfo(actId = HYG_SIGN_ACT_ID) {
+    return this.getData('hygSignInfo', {
+      endpointOverrides:
+        actId !== HYG_SIGN_ACT_ID
+          ? { hygSignInfo: { query: `lang=zh-cn&act_id=${actId}&region=${this.server}&uid=${this.uid}` } }
+          : undefined,
+    })
+  }
+
+  /**
+   * 执行星布谷地米游社每日签到
+   */
+  async sign(actId = HYG_SIGN_ACT_ID) {
+    return this.getData('hygSign', {
+      endpointOverrides:
+        actId !== HYG_SIGN_ACT_ID
+          ? {
+              hygSign: {
+                body: {
+                  act_id: actId,
+                  region: this.server,
+                  uid: this.uid,
+                  lang: 'zh-cn',
+                },
+              },
+            }
+          : undefined,
+    })
   }
 
   async getDeviceFp() {

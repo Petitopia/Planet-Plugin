@@ -10,6 +10,10 @@
 export const HYG_GAME_BIZ_CN = 'hyg_cn'
 export const HYG_GAME_BIZ_OS = 'hyg_global'
 export const HYG_SERVER_CN = 'prod_gf_cn'
+export const HYG_GAME_ID = 10
+
+export const HYG_SIGN_ACT_ID = 'e202611241658231'
+export const HYG_SIGN_GAME = 'hyg'
 
 export const OLD_URL = 'https://api-takumi.mihoyo.com'
 export const NEW_URL = 'https://api-takumi-record.mihoyo.com'
@@ -25,6 +29,11 @@ export const PUBLIC_OS_API = 'https://public-operation-common-sg.hoyoverse.com'
 
 export const HYG_BIND_API = `${OLD_URL}/binding/api`
 export const HYG_GAME_INFO_API = `${HYG_BIND_API}/getUserGameRolesByCookie?game_biz=${HYG_GAME_BIZ_CN}`
+export const HYG_RECORD_CARD_API = `${NEW_URL}/game_record/app/card/wapi/getGameRecordCard`
+
+export const HYG_LUNA_HOME_API = `${OLD_URL}/event/luna/home`
+export const HYG_LUNA_INFO_API = `${OLD_URL}/event/luna/info`
+export const HYG_LUNA_SIGN_API = `${OLD_URL}/event/luna/sign`
 
 /** @reserved 星布谷地战绩接口前缀（占位，待官方开放后替换为真实路径） */
 export const HYG_API = `${NEW_URL}/event/game_record_hyg/api/hyg`
@@ -49,6 +58,9 @@ export const HYG_BBS_FORUM_OFFICIAL = 949
 export const HYG_BBS_FORUM_MARKET = 950
 export const HYG_BBS_FORUM_FRIENDS = 951
 
-/** 米游社星布谷地版区帖子列表与首页聚合（通用 BBS 接口） */
+/** 米游社星布谷地版区帖子列表、首页聚合与用户资料（通用 BBS 接口） */
 export const HYG_BBS_FORUM_POST_LIST_API = `${BBS_API}/post/wapi/getForumPostList`
 export const HYG_BBS_HOME_API = `${BBS_API}/apihub/api/home/new`
+export const HYG_BBS_USER_FULL_INFO_API = `${BBS_API}/user/wapi/getUserFullInfo`
+export const HYG_BBS_SEARCH_USER_API = `${BBS_API}/user/wapi/searchUser`
+export const HYG_BBS_POST_FULL_API = `${BBS_API}/post/wapi/getPostFull`

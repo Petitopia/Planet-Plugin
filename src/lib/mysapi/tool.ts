@@ -8,6 +8,8 @@ import {
   HYG_GAME_BIZ_CN,
   HYG_GAME_BIZ_OS,
   HYG_SERVER_CN,
+  HYG_SIGN_ACT_ID,
+  HYG_SIGN_GAME,
   NEW_URL,
   OLD_URL,
   OS_ACCOUNT_API,
@@ -21,6 +23,7 @@ export interface EndpointSpec {
   url: string
   query?: string
   body?: Record<string, any>
+  headers?: Record<string, string>
   noDs?: boolean
   dsSalt?: 'web' | ''
   /** 是否为星布谷地专属预留接口（实际路径与参数待官方上线后确认） */
@@ -42,6 +45,11 @@ export interface HygToolData {
   forumId?: string | number
   gachaType?: string | number
   pageSize?: number
+  ltuid?: string
+  mysUid?: string
+  keyword?: string
+  postId?: string | number
+  actId?: string
   query?: Record<string, any> | string
   headers?: Record<string, string>
   endpointOverrides?: Record<string, Partial<EndpointSpec>>
@@ -99,10 +107,19 @@ export default class HygApiTool {
     }
 
     this.hygUrlMap = {
-      /** 米游社通用角色绑定查询（按 game_biz=hyg_cn 查询） */
+      /** 米游社通用角色绑定查询（按 game_biz=hyg_cn 查询指定 UID） */
       hygUser: {
         url: `${this.host}binding/api/getUserGameRolesByCookie`,
         query: `game_biz=${this.gameBiz}&region=${this.server}&game_uid=${this.uid}`,
+      },
+      /** 米游社通用角色绑定列表（按 game_biz=hyg_cn 查询 Cookie 下全部角色） */
+      hygUserList: {
+        url: `${this.host}binding/api/getUserGameRolesByCookie`,
+        query: `game_biz=${this.gameBiz}`,
+      },
+      /** 米游社个人战绩卡片总览（包含 game_id=10 星布谷地名片与基础数据） */
+      gameRecordCard: {
+        url: `${this.hostRecord}game_record/app/card/wapi/getGameRecordCard`,
       },
       /** 米游社星布谷地版区帖子列表（通用 BBS 接口） */
       bbsForumPosts: {
@@ -115,6 +132,36 @@ export default class HygApiTool {
         url: `${this.hostBbs || `${BBS_API}/`}apihub/api/home/new`,
         query: `gids=${HYG_BBS_GIDS}&parts=1%2C3%2C4&device=OnePlus%20IN2025&cpu=placeholder&version=3`,
         noDs: true,
+      },
+      /** 米游社社区用户完整资料（公开接口，含星布谷地社区等级与认证信息） */
+      bbsUserFullInfo: {
+        url: `${this.hostBbs || `${BBS_API}/`}user/wapi/getUserFullInfo`,
+        noDs: true,
+        headers: {
+          Referer: 'https://www.miyoushe.com/',
+          Origin: 'https://www.miyoushe.com',
+          'x-rpc-client_type': '4',
+        },
+      },
+      /** 米游社社区用户搜索 */
+      bbsSearchUser: {
+        url: `${this.hostBbs || `${BBS_API}/`}user/wapi/searchUser`,
+        noDs: true,
+        headers: {
+          Referer: 'https://www.miyoushe.com/',
+          Origin: 'https://www.miyoushe.com',
+          'x-rpc-client_type': '4',
+        },
+      },
+      /** 米游社帖子详情 */
+      bbsPostFull: {
+        url: `${this.hostBbs || `${BBS_API}/`}post/wapi/getPostFull`,
+        noDs: true,
+        headers: {
+          Referer: 'https://www.miyoushe.com/',
+          Origin: 'https://www.miyoushe.com',
+          'x-rpc-client_type': '4',
+        },
       },
       /** @reserved 星布谷地战绩总览（预留占位，实际路径肯定与 ZZZ 不同） */
       hygIndex: {
@@ -134,22 +181,35 @@ export default class HygApiTool {
         query: `uid=${this.uid}&region=${this.server}`,
         reserved: true,
       },
-      /** @reserved 星布谷地签到信息（预留占位） */
+      /** 星布谷地签到月历与奖励配置（实测 act_id=e202611241658231） */
+      hygSignHome: {
+        url: `${this.host}event/luna/home`,
+        query: `lang=zh-cn&act_id=${HYG_SIGN_ACT_ID}`,
+        noDs: true,
+        headers: {
+          'x-rpc-signgame': HYG_SIGN_GAME,
+        },
+      },
+      /** 星布谷地签到状态查询（实测 act_id=e202611241658231, x-rpc-signgame=hyg） */
       hygSignInfo: {
         url: `${this.host}event/luna/info`,
-        query: `lang=zh-cn&act_id=&region=${this.server}&uid=${this.uid}`,
-        reserved: true,
+        query: `lang=zh-cn&act_id=${HYG_SIGN_ACT_ID}&region=${this.server}&uid=${this.uid}`,
+        headers: {
+          'x-rpc-signgame': HYG_SIGN_GAME,
+        },
       },
-      /** @reserved 星布谷地每日签到（预留占位） */
+      /** 星布谷地每日签到（实测 act_id=e202611241658231, x-rpc-signgame=hyg） */
       hygSign: {
         url: `${this.host}event/luna/sign`,
         body: {
-          act_id: '',
+          act_id: HYG_SIGN_ACT_ID,
           region: this.server,
           uid: this.uid,
           lang: 'zh-cn',
         },
-        reserved: true,
+        headers: {
+          'x-rpc-signgame': HYG_SIGN_GAME,
+        },
       },
     }
   }
