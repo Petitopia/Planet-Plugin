@@ -38,7 +38,7 @@ export class Account extends PlanetPlugin {
         const raw = this.parseMsgPrefix();
         const m = /^绑定\s+(.+?)\s+(\d{6,12})\s+([A-Za-z0-9]{4,16})$/.exec(raw);
         if (!m) {
-            await this.reply('用法：p绑定 <游戏名> <UID> <星空码>\n例：p绑定 云果 1000001 XBGD1234');
+            await this.reply('用法：p绑定 <游戏名> <UID> <星空码>\n例：p绑定 云果 100000001 XBGD1234');
             return true;
         }
         return this.upsert(m[1], m[2], m[3], '绑定');
