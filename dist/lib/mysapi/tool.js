@@ -93,9 +93,16 @@ export default class HygApiTool {
                 },
             },
             hygIndex: {
-                url: `${this.hostRecord}event/game_record_hyg/api/hyg/index`,
-                query: `lang=zh-cn&role_id=${this.uid}&server=${this.server}`,
-                reserved: true,
+                url: `${this.host}event/game_record_hyg/api/hyg/index`,
+                query: `uid=${this.uid}&region=${this.server}`,
+            },
+            hygRoleBasicInfo: {
+                url: `${this.host}event/game_record_hyg/api/hyg/role/basicInfo`,
+                query: `uid=${this.uid}&region=${this.server}`,
+            },
+            hygNpcBasic: {
+                url: `${this.host}event/game_record_hyg/api/hyg/npc/basic`,
+                query: `uid=${this.uid}&region=${this.server}`,
             },
             hygNote: {
                 url: `${this.hostRecord}event/game_record_hyg/api/hyg/note`,

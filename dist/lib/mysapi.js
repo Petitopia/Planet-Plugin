@@ -398,6 +398,15 @@ export default class MysHygApi {
             query: { keyword: encodeURIComponent(keyword), gids: HYG_BBS_GIDS },
         });
     }
+    async getHygIndex() {
+        return this.getData('hygIndex');
+    }
+    async getHygRoleBasicInfo() {
+        return this.getData('hygRoleBasicInfo');
+    }
+    async getHygNpcBasic() {
+        return this.getData('hygNpcBasic');
+    }
     async getSignHome(actId = HYG_SIGN_ACT_ID) {
         return this.getData('hygSignHome', {
             endpointOverrides: actId !== HYG_SIGN_ACT_ID

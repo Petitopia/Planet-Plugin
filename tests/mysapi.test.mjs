@@ -287,4 +287,14 @@ test('MysHygApi builds real hyg_cn sign, gameRecordCard, and bbsUserFullInfo req
   assert.equal(signReq.reserved, false)
   assert.equal(signReq.headers['x-rpc-signgame'], 'hyg')
   assert.equal(JSON.parse(signReq.body).act_id, 'e202611241658231')
+
+  const idxReq = api.getUrl('hygIndex')
+  assert.ok(idxReq)
+  assert.equal(idxReq.reserved, false)
+  assert.match(idxReq.url, /^https:\/\/api-takumi\.mihoyo\.com\/event\/game_record_hyg\/api\/hyg\/index\?uid=1000001&region=prod_gf_cn/)
+
+  const basicReq = api.getUrl('hygRoleBasicInfo')
+  assert.ok(basicReq)
+  assert.equal(basicReq.reserved, false)
+  assert.match(basicReq.url, /^https:\/\/api-takumi\.mihoyo\.com\/event\/game_record_hyg\/api\/hyg\/role\/basicInfo\?uid=1000001&region=prod_gf_cn/)
 })
