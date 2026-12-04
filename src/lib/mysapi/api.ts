@@ -35,6 +35,14 @@ export const HYG_LUNA_HOME_API = `${OLD_URL}/event/luna/home`
 export const HYG_LUNA_INFO_API = `${OLD_URL}/event/luna/info`
 export const HYG_LUNA_SIGN_API = `${OLD_URL}/event/luna/sign`
 
+/** 星布谷地礼包兑换码接口（国服 hyg-sdk / 国际服 hyg-sdk-os） */
+export const HYG_SDK_URL = 'https://hyg-sdk.mihoyo.com'
+export const HYG_SDK_OS_URL = 'https://hyg-sdk-os.hoyoverse.com'
+export const HYG_EXCHANGE_CDKEY_RISK_API = `${HYG_SDK_URL}/common/apicdkey/api/webExchangeCdkeyRisk`
+export const HYG_EXCHANGE_CDKEY_API = `${HYG_SDK_URL}/common/apicdkey/api/webExchangeCdkey`
+export const HYG_EXCHANGE_CDKEY_OS_RISK_API = `${HYG_SDK_OS_URL}/common/apicdkey/api/webExchangeCdkeyRisk`
+export const HYG_EXCHANGE_CDKEY_OS_API = `${HYG_SDK_OS_URL}/common/apicdkey/api/webExchangeCdkey`
+
 /** 星布谷地战绩接口前缀（实测位于 api-takumi.mihoyo.com/event/game_record_hyg/api/hyg） */
 export const HYG_API = `${OLD_URL}/event/game_record_hyg/api/hyg`
 /** 星布谷地战绩总览（万象收藏 / 6 栏图鉴 / 成就 / 背景） */

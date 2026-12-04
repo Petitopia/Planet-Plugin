@@ -36,9 +36,13 @@ export type MysApiFactory = (uid: string, cookie?: string, option?: MysHygOption
 
 let customApiFactory: MysApiFactory | null = null
 
-function createApi(uid: string, cookie = '', option: MysHygOption = {}): MysHygApi {
+export function createMysApi(uid: string, cookie = '', option: MysHygOption = {}): MysHygApi {
   if (customApiFactory) return customApiFactory(uid, cookie, option)
   return new MysHygApi(uid, cookie, option)
+}
+
+function createApi(uid: string, cookie = '', option: MysHygOption = {}): MysHygApi {
+  return createMysApi(uid, cookie, option)
 }
 
 interface ResolvedYunzaiCk {
@@ -125,9 +129,80 @@ async function resolveSharedMysCks(e: any, targetQq: string): Promise<ResolvedYu
   return out
 }
 
-async function resolveSharedMysCk(e: any, targetQq: string): Promise<ResolvedYunzaiCk | null> {
+export async function resolveSharedMysCk(e: any, targetQq: string): Promise<ResolvedYunzaiCk | null> {
   const list = await resolveSharedMysCks(e, targetQq)
   return list[0] || null
+}
+
+export type HygUserContext =
+  | {
+      ok: true
+      uid: string
+      cookie: string
+      gameName: string
+      region: string
+      device?: string
+      api: MysHygApi
+    }
+  | {
+      ok: false
+      reason: string
+    }
+
+/**
+ * 解析当前用户的米游社 Cookie 与星布谷地角色 UID（用于签到、兑换码等需登录态操作）
+ */
+export async function resolveHygUserContext(e: any, qq: string): Promise<HygUserContext> {
+  const shared = await resolveSharedMysCk(e, qq)
+  const cookie = shared?.cookie || ''
+  if (!cookie) {
+    return {
+      ok: false,
+      reason: '未检测到米游社 Cookie。请先通过云崽通用绑定（如 #扫码登录 / #绑定cookie），或私聊发送「p绑定ck <Cookie>」。',
+    }
+  }
+
+  const active = getActive(qq)
+  let uid = active?.uid || ''
+  let gameName = active?.gameName || ''
+  let region = active?.region || ''
+
+  if (!uid) {
+    try {
+      const rolesRes = await createMysApi('0', cookie, shared?.device ? { device: shared.device } : {}).getUserGameRoles(true)
+      const list = Array.isArray(rolesRes?.data?.list) ? rolesRes.data.list : []
+      const chosen = list.find((r: any) => r?.is_chosen) || list[0]
+      if (chosen?.game_uid) {
+        uid = String(chosen.game_uid)
+        gameName = String(chosen.nickname || '')
+        region = String(chosen.region || '')
+      }
+    } catch {
+      // ignore and handle below
+    }
+  }
+
+  if (!uid) {
+    return {
+      ok: false,
+      reason: '未检测到已绑定的星布谷地角色 UID，请先发送「p绑定 <游戏名> <UID> <星空码>」或确认米游社已绑定角色。',
+    }
+  }
+
+  const api = createMysApi(uid, cookie, {
+    ...(shared?.device ? { device: shared.device } : {}),
+    ...(region ? { server: region } : {}),
+  })
+
+  return {
+    ok: true,
+    uid,
+    cookie,
+    gameName,
+    region: api.server,
+    ...(shared?.device ? { device: shared.device } : {}),
+    api,
+  }
 }
 
 export class MysQuery extends PlanetPlugin {
@@ -507,37 +582,13 @@ export class MysQuery extends PlanetPlugin {
 
   async dailySign() {
     const qq = String(this.e.user_id)
-    const shared = await resolveSharedMysCk(this.e, qq)
-    const cookie = shared?.cookie || ''
-    if (!cookie) {
-      await this.reply('未检测到米游社 Cookie。请先通过云崽通用绑定（如 #扫码登录 / #绑定cookie），或私聊发送「p绑定ck <Cookie>」。')
+    const ctx = await resolveHygUserContext(this.e, qq)
+    if (!ctx.ok) {
+      await this.reply(ctx.reason)
       return true
     }
 
-    const active = getActive(qq)
-    let uid = active?.uid || ''
-    let gameName = active?.gameName || ''
-
-    if (!uid) {
-      try {
-        const rolesRes = await createApi('0', cookie, shared?.device ? { device: shared.device } : {}).getUserGameRoles(true)
-        const list = Array.isArray(rolesRes?.data?.list) ? rolesRes.data.list : []
-        const chosen = list.find((r: any) => r?.is_chosen) || list[0]
-        if (chosen?.game_uid) {
-          uid = String(chosen.game_uid)
-          gameName = String(chosen.nickname || '')
-        }
-      } catch {
-        // ignore and handle below
-      }
-    }
-
-    if (!uid) {
-      await this.reply('未检测到已绑定的星布谷地角色 UID，请先发送「p绑定 <游戏名> <UID> <星空码>」或确认米游社已绑定角色。')
-      return true
-    }
-
-    const api = createApi(uid, cookie, shared?.device ? { device: shared.device } : {})
+    const { api, uid, gameName } = ctx
     let signInfo: any = {}
     let justSigned = false
     let statusText = ''

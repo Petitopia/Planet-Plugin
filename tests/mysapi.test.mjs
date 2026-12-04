@@ -297,4 +297,53 @@ test('MysHygApi builds real hyg_cn sign, gameRecordCard, and bbsUserFullInfo req
   assert.ok(basicReq)
   assert.equal(basicReq.reserved, false)
   assert.match(basicReq.url, /^https:\/\/api-takumi\.mihoyo\.com\/event\/game_record_hyg\/api\/hyg\/role\/basicInfo\?uid=1000001&region=prod_gf_cn/)
+
+  const cdkReq = api.getUrl('hygExchangeCdkey', { cdkey: 'XBGD1204' })
+  assert.ok(cdkReq)
+  assert.equal(cdkReq.method, 'POST')
+  assert.equal(cdkReq.reserved, false)
+  assert.equal(cdkReq.headers.DS, undefined)
+  assert.equal(cdkReq.headers['x-rpc-app_id'], 'bll8iq97cem8')
+  assert.equal(cdkReq.headers['x-rpc-client_type'], '5')
+  assert.equal(cdkReq.headers['x-rpc-game_biz'], 'hyg_cn')
+  assert.equal(cdkReq.url, 'https://hyg-sdk.mihoyo.com/common/apicdkey/api/webExchangeCdkeyRisk')
+  const cdkBody = JSON.parse(cdkReq.body)
+  assert.deepEqual(cdkBody, {
+    cdkey: 'XBGD1204',
+    game_biz: 'hyg_cn',
+    region: 'prod_gf_cn',
+    uid: '1000001',
+    lang: 'zh-cn',
+  })
+
+  const osApi = new MysHygApi('1300000001', 'ltuid=999')
+  const osCdkReq = osApi.getUrl('hygExchangeCdkey', { cdkey: 'PTPL1204' })
+  assert.ok(osCdkReq)
+  assert.equal(osCdkReq.method, 'POST')
+  assert.equal(osCdkReq.url, 'https://hyg-sdk-os.hoyoverse.com/common/apicdkey/api/webExchangeCdkeyRisk')
+  assert.equal(osCdkReq.headers['x-rpc-game_biz'], 'hyg_global')
+  assert.deepEqual(JSON.parse(osCdkReq.body), {
+    cdkey: 'PTPL1204',
+    game_biz: 'hyg_global',
+    region: 'prod_gf_jp',
+    uid: '1300000001',
+    lang: 'zh-cn',
+  })
+})
+
+test('MysHygApi exchangeCdkey handles success and throws MysError on -2017', async () => {
+  const apiOk = new MysHygApi('100193020', 'ltuid_v2=378227988; cookie_token_v2=xyz', {
+    fetcher: async () => ({ retcode: 0, message: 'OK', data: { msg: '兑换成功，请前往游戏内邮箱领取' } }),
+  })
+  const okRes = await apiOk.exchangeCdkey('XBGD1204')
+  assert.equal(okRes.retcode, 0)
+  assert.equal(okRes.data.msg, '兑换成功，请前往游戏内邮箱领取')
+
+  const apiUsed = new MysHygApi('100193020', 'ltuid_v2=378227988; cookie_token_v2=xyz', {
+    fetcher: async () => ({ retcode: -2017, message: '兑换码已被使用', data: null }),
+  })
+  await assert.rejects(
+    () => apiUsed.exchangeCdkey('XBGD1204'),
+    err => err instanceof MysError && err.code === -2017 && err.result?.message === '兑换码已被使用'
+  )
 })

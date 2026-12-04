@@ -306,7 +306,7 @@ export default class MysHygApi {
 
     if (noDs) {
       delete headers.DS
-      if (bodyObj && (reqData.deviceId || this._device)) {
+      if (bodyObj && type !== 'hygExchangeCdkey' && (reqData.deviceId || this._device)) {
         bodyObj = {
           ...bodyObj,
           device_id: reqData.deviceId || this._device,
@@ -561,6 +561,25 @@ export default class MysHygApi {
             }
           : undefined,
     })
+  }
+
+  /**
+   * 兑换星布谷地礼包兑换码
+   * 国服走 hyg-sdk.mihoyo.com、国际服走 hyg-sdk-os.hoyoverse.com 的 POST webExchangeCdkeyRisk，若网关异常则回退 GET webExchangeCdkey
+   */
+  async exchangeCdkey(cdkey: string) {
+    const code = String(cdkey || '').trim()
+    if (!code) {
+      throw new Error('[HYG] 兑换码不能为空')
+    }
+    try {
+      return await this.getData('hygExchangeCdkey', { cdkey: code })
+    } catch (err: any) {
+      if (err instanceof MysError) {
+        throw err
+      }
+      return this.getData('hygExchangeCdkeyFallback', { cdkey: code })
+    }
   }
 
   async getDeviceFp() {

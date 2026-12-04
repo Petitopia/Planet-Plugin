@@ -30,6 +30,10 @@ export class MysError extends Error {
       case '1034':
         msg = `UID:${uid}，米游社查询遇到验证码`
         break
+      case '-1071':
+      case '-100':
+        msg = `UID:${uid}，米游社 Cookie 已失效，请重新绑定 Cookie`
+        break
       default:
         if (/(登录|login)/i.test(msgText)) {
           msg = `UID:${uid}，米游社 Cookie 已失效，请重新绑定 Cookie`
