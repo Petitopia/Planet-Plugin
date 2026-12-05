@@ -6,8 +6,11 @@ import { pluginName, resourcesPath } from './path.js'
 import settings from './settings.js'
 import version from './version.js'
 import { readJson } from './storage.js'
-import { getActive } from './accountStore.js'
+import { getActive, getEntry } from './accountStore.js'
+import { resolveSharedHygIdentity } from './sharedRole.js'
 import { PlanetButtons, appendButtons } from './buttons.js'
+
+type CommunityIdentity = { uid: string; gameName: string; nickname?: string; starCode?: string }
 
 export class PlanetPlugin extends plugin {
   /**
@@ -43,16 +46,27 @@ export class PlanetPlugin extends plugin {
     return { ok: true, qq: atQq, isOther: true }
   }
 
-  /**
-   * UGC 发布类操作要求发送者已绑定 UID（F1）
-   */
-  async requireBind(): Promise<Planet.BindInfo | null> {
-    const bind = this.getBindInfo()
-    if (!bind || !bind.uid || !(bind as any).starCode) {
-      await this.reply('发布/提交类功能需先绑定账号（游戏名 + UID + 星空码），请发送：\np绑定 <游戏名> <UID> <星空码>\n例：p绑定 云果 1000001 XBGD1234')
+  /** Resolve the sender's community identity without mixing roles or sharing CKs. */
+  async requireBind({ requireStarCode = true } = {}): Promise<CommunityIdentity | null> {
+    const qq = String(this.e?.user_id || '')
+    const shared = qq ? await resolveSharedHygIdentity(this.e, qq) : null
+    const entry = qq ? getEntry(qq) : null
+    const candidate = entry?.bindings?.[shared?.uid || entry?.active]
+    const local = shared && String(candidate?.uid || '') !== shared.uid ? null : candidate
+    const uid = shared?.uid || String(local?.uid || '')
+    const starCode = String(local?.starCode || '').trim()
+    if (shared && requireStarCode && !starCode) {
+      await this.reply(`云崽当前星布谷地角色 UID ${uid} 未绑定星空码，请为这个角色补绑：\np绑定 <游戏名> ${uid} <星空码>`)
       return null
     }
-    return bind
+    if (!uid || (requireStarCode && !starCode)) {
+      await this.reply(requireStarCode
+        ? '发布/提交类功能需先绑定账号（游戏名 + UID + 星空码），请发送：\np绑定 <游戏名> <UID> <星空码>\n例：p绑定 云果 1000001 XBGD1234'
+        : '加入组队需先绑定星布谷地 UID，请在云崽绑定角色，或发送「p绑定 <游戏名> <UID> <星空码>」。')
+      return null
+    }
+    const nickname = local?.nickname || this.e?.sender?.card || this.e?.sender?.nickname || ''
+    return { uid, starCode, gameName: shared?.gameName || local?.gameName || nickname || `UID ${uid}`, nickname }
   }
 
   /**

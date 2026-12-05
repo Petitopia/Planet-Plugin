@@ -84,7 +84,7 @@ export class Team extends PlanetPlugin {
     const m = /^组队\s*加入\s*(\S+)$/.exec(raw)
     const no = Number(m?.[1])
     if (!no) return true
-    const bind = await this.requireBind(); if (!bind) return true
+    const bind = await this.requireBind({ requireStarCode: false }); if (!bind) return true
     if (!this.lastList.length) { try { this.lastList = await getTeamPosts() } catch {} }
     const post = this.lastList[no - 1]
     if (!post) { await this.reply(`未找到编号 #${no}，请先 p组队 查看列表。`); return true }

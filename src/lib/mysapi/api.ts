@@ -13,6 +13,7 @@ export const HYG_SERVER_CN = 'prod_gf_cn'
 export const HYG_GAME_ID = 10
 
 export const HYG_SIGN_ACT_ID = 'e202611241658231'
+export const HYG_SIGN_ACT_ID_OS = 'e202611201450041'
 export const HYG_SIGN_GAME = 'hyg'
 
 export const OLD_URL = 'https://api-takumi.mihoyo.com'
@@ -34,6 +35,7 @@ export const HYG_RECORD_CARD_API = `${NEW_URL}/game_record/app/card/wapi/getGame
 export const HYG_LUNA_HOME_API = `${OLD_URL}/event/luna/home`
 export const HYG_LUNA_INFO_API = `${OLD_URL}/event/luna/info`
 export const HYG_LUNA_SIGN_API = `${OLD_URL}/event/luna/sign`
+export const HYG_LUNA_OS_API = `${OS_RECORD_HOST}/event/luna/hyg/os`
 
 /** 星布谷地礼包兑换码接口（国服 hyg-sdk / 国际服 hyg-sdk-os） */
 export const HYG_SDK_URL = 'https://hyg-sdk.mihoyo.com'

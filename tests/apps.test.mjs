@@ -36,7 +36,8 @@ const { Code, setRedeemBatchDelayMs } = await import('../dist/apps/code.js')
 const { PlanetShare } = await import('../dist/apps/planet.js')
 const { Reminder } = await import('../dist/apps/reminder.js')
 const { Ask } = await import('../dist/apps/ask.js')
-const { MysQuery, setMysApiFactory } = await import('../dist/apps/mys.js')
+const { MysQuery, resolveHygUserContext, setMysApiFactory } = await import('../dist/apps/mys.js')
+const { loadStore, saveStore } = await import('../dist/lib/accountStore.js')
 const { default: MysHygApi } = await import('../dist/lib/mysapi.js')
 
 const origFetch = globalThis.fetch
@@ -208,6 +209,52 @@ test('F4 Team lists, requires bind for publish, and publishes valid team post', 
   const listEv = createMockEvent({ msg: 'p组队', user_id: 111111 })
   await dispatchApp(Team, listEv)
   assert.equal(listEv._renders.length, 1)
+})
+
+test('community actions use the selected genshin UID and only its own star code', async () => {
+  const qq = 333334
+  const uid = '100193023'
+  const otherUid = '100193024'
+  const store = loadStore()
+  store[qq] = { active: otherUid, bindings: { [otherUid]: { uid: otherUid, gameName: 'Other', starCode: 'OTHERCODE' } } }
+  saveStore(store)
+  const user = {
+    getGameDs: game => { assert.equal(game, 'pet'); return { uid } },
+    getUidData: () => ({ type: 'reg', nickname: 'Selected' }),
+  }
+  const event = msg => createMockEvent({ msg, user_id: qq, user })
+  const requests = []
+  const previousFetch = globalThis.fetch
+  globalThis.fetch = async (url, init = {}) => {
+    if (init.method === 'POST') requests.push({ path: new URL(String(url)).pathname, body: JSON.parse(init.body) })
+    return previousFetch(url, init)
+  }
+  try {
+    const join = event('p组队 加入 1')
+    await dispatchApp(Team, join)
+    assert.match(join._replies[0], /已加入/)
+    assert.deepEqual(requests.shift(), { path: '/api/team-up/t1/join', body: { uid, nickname: 'Selected' } })
+
+    const blocked = event('p商店 发布 竹笋')
+    await dispatchApp(Shop, blocked)
+    assert.match(blocked._replies[0], new RegExp(`p绑定 <游戏名> ${uid} <星空码>`))
+    assert.equal(requests.length, 0)
+
+    const updated = loadStore()
+    updated[qq].bindings[uid] = { uid, gameName: 'Local Name', starCode: 'OWNCODE1' }
+    saveStore(updated)
+    await dispatchApp(Shop, event('p商店 发布 竹笋'))
+    assert.deepEqual(requests.shift()?.body, { starCode: 'OWNCODE1', authorUid: uid, authorName: 'Selected', itemName: '竹笋' })
+
+    await dispatchApp(Team, event('p组队 发布 啊咪啦牌 一起钓鱼 4 12/31 20:00'))
+    const publish = requests.shift()?.body
+    assert.equal(publish?.uid, uid)
+    assert.equal(publish?.starCode, 'OWNCODE1')
+    assert.equal(publish?.nickname, 'Selected')
+    assert.equal(loadStore()[qq].active, otherUid)
+  } finally {
+    globalThis.fetch = previousFetch
+  }
 })
 
 test('F5 Codex, Flower, and Lists render details and category lists', async () => {
@@ -689,5 +736,106 @@ test('Code redeems a single cdkey and batch-redeems all compatible active codes 
     globalThis.redis = origRedis
     setMysApiFactory(null)
     setRedeemBatchDelayMs(6000)
+  }
+})
+
+
+test('MysQuery and both redeem commands prefer the selected genshin role and its owning CK', async () => {
+  const qq = 777778
+  const uid = '700193020'
+  const localUid = '100193020'
+  const region = 'prod_official_eu'
+  const wrongCk = 'ltuid=123456; cookie_token=other'
+  const owningCk = 'ltuid=234567; cookie_token=owner'
+  const device = 'owner-device'
+  const store = loadStore()
+  store[qq] = { active: localUid, bindings: { [localUid]: { uid: localUid } }, mys: { cookie: wrongCk } }
+  saveStore(store)
+  const requests = []
+  const event = {
+    user_id: qq,
+    user: {
+      getGameDs: game => { assert.equal(game, 'pet'); return { uid } },
+      getUidData: (id, game) => { assert.equal(id, uid); assert.equal(game, 'pet'); return { ltuid: '234567' } },
+      mysUsers: {
+        123456: { ck: wrongCk, uids: { pet: [localUid] } },
+        234567: { ck: owningCk, device, uids: { pet: [uid] } },
+      },
+    },
+  }
+  setRedeemBatchDelayMs(0)
+  setMysApiFactory((apiUid, cookie, opts) => new MysHygApi(apiUid, cookie, {
+    ...opts,
+    fetcher: async (url, init = {}) => {
+      requests.push({ apiUid, cookie, opts, url, init })
+      let data = {}
+      if (url.includes('getUserGameRolesByCookie')) data = { list: [{ game_uid: localUid, is_chosen: true }, { game_uid: uid, region, nickname: 'Selected' }] }
+      else if (url.includes('getGameRecordCard')) data = { list: [{ game_id: 10, game_role_id: localUid, data: [{ name: '入住天数', value: '777' }] }] }
+      else if (url.includes('/info')) data = { is_sign: true, total_sign_day: 2 }
+      return { retcode: 0, data }
+    },
+  }))
+
+  try {
+    const profile = createMockEvent({ ...event, msg: 'p名片' })
+    await dispatchApp(MysQuery, profile)
+    assert.equal(profile._renders[0].payload.role.uid, uid)
+    assert.equal(profile._renders[0].payload.role.nickname, 'Selected')
+    assert.ok(profile._renders[0].payload.cardStats.every(stat => !stat.value.includes('777')))
+
+    for (const msg of ['p签到', 'p签到奖励']) {
+      const sign = createMockEvent({ ...event, msg })
+      await dispatchApp(MysQuery, sign)
+      assert.match(sign._renders[0].payload.subtitle, new RegExp(uid))
+      assert.equal(sign._renders[0].payload.totalSigned, 2)
+    }
+    assert.ok(requests.some(r => r.url.includes('/event/luna/hyg/os/info')))
+
+    for (const msg of ['p兑换码使用 PTPL1204', 'p一键兑换']) {
+      const before = requests.length
+      await dispatchApp(Code, createMockEvent({ ...event, msg }))
+      assert.ok(requests.slice(before).some(r => r.url.includes('hyg-sdk-os') && JSON.parse(r.init.body).uid === uid))
+    }
+    assert.ok(requests.every(r => r.apiUid === uid && r.cookie === owningCk && r.opts.device === device))
+  } finally {
+    setMysApiFactory(null)
+    setRedeemBatchDelayMs(6000)
+  }
+})
+
+test('HygUserContext validates local UID ownership and rejects unrelated cookies', async () => {
+  const qq = 777779
+  const uid = '100999999'
+  const localCk = 'ltuid=345678; cookie_token=local'
+  const unrelatedCk = 'ltuid=456789; cookie_token=unrelated'
+  const store = loadStore()
+  store[qq] = { active: uid, bindings: { [uid]: { uid } }, mys: { cookie: localCk } }
+  saveStore(store)
+  const event = {
+    user_id: qq,
+    user: { getUid: () => uid, getMysUser: () => ({ ck: unrelatedCk }), mysUsers: { other: { ck: unrelatedCk } } },
+  }
+  let owned = true
+  const checked = []
+  setMysApiFactory((apiUid, cookie, opts) => new MysHygApi(apiUid, cookie, {
+    ...opts,
+    fetcher: async url => {
+      assert.ok(url.includes('getUserGameRolesByCookie'), 'must not sign with an unrelated CK')
+      checked.push(cookie)
+      return { retcode: 0, data: { list: [{ game_uid: cookie === localCk && owned ? uid : '100111111', is_chosen: true }] } }
+    },
+  }))
+  try {
+    const ctx = await resolveHygUserContext(event, String(qq))
+    assert.equal(ctx.ok, true)
+    assert.equal(ctx.cookie, localCk)
+    assert.equal(ctx.uid, uid)
+    assert.deepEqual(checked, [localCk])
+    owned = false
+    checked.length = 0
+    assert.equal((await resolveHygUserContext(event, String(qq))).ok, false)
+    assert.deepEqual(checked, [localCk, unrelatedCk])
+  } finally {
+    setMysApiFactory(null)
   }
 })

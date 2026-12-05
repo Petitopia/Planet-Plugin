@@ -2,7 +2,7 @@ import crypto from 'crypto'
 import _ from 'lodash'
 import md5 from 'md5'
 import settings from './settings.js'
-import { HYG_BBS_GIDS, HYG_GAME_BIZ_CN, HYG_SERVER_CN, HYG_SIGN_ACT_ID } from './mysapi/api.js'
+import { HYG_BBS_GIDS, HYG_GAME_BIZ_CN, HYG_GAME_BIZ_OS, HYG_SERVER_CN } from './mysapi/api.js'
 import { MysError, type MysApiResponse } from './mysapi/error.js'
 import HygApiTool, { type EndpointSpec, type HygToolData } from './mysapi/tool.js'
 
@@ -107,7 +107,7 @@ export default class MysHygApi {
     }
 
     this.server = option.server || this.getServer()
-    this.gameBiz = option.gameBiz || (this.server === HYG_SERVER_CN ? HYG_GAME_BIZ_CN : 'hyg_global')
+    this.gameBiz = option.gameBiz || (this.server === HYG_SERVER_CN ? HYG_GAME_BIZ_CN : HYG_GAME_BIZ_OS)
     this.apiTool = new HygApiTool(this.uid, this.server, {
       gameBiz: this.gameBiz,
       endpointOverrides: option.endpointOverrides,
@@ -121,11 +121,16 @@ export default class MysHygApi {
   }
 
   getServer(): string {
-    const uidStr = this.uid.toString()
-    if (uidStr.length < 10) {
-      return HYG_SERVER_CN
-    }
-    switch (uidStr.slice(0, -8)) {
+    switch (this.uid.slice(0, -8)) {
+      case '6':
+        return 'prod_official_us'
+      case '7':
+        return 'prod_official_eu'
+      case '8':
+        return 'prod_official_asia'
+      case '9':
+        return 'prod_official_cht'
+      // 兼容旧版已识别的十位 UID 区服。
       case '10':
         return 'prod_gf_us'
       case '15':
@@ -519,48 +524,24 @@ export default class MysHygApi {
   }
 
   /**
-   * 获取星布谷地米游社本月签到奖励列表
+   * 获取星布谷地本月签到奖励列表
    */
-  async getSignHome(actId = HYG_SIGN_ACT_ID) {
-    return this.getData('hygSignHome', {
-      endpointOverrides:
-        actId !== HYG_SIGN_ACT_ID
-          ? { hygSignHome: { query: `lang=zh-cn&act_id=${actId}` } }
-          : undefined,
-    })
+  async getSignHome(actId?: string) {
+    return this.getData('hygSignHome', { actId })
   }
 
   /**
-   * 查询星布谷地米游社签到状态
+   * 查询星布谷地签到状态
    */
-  async getSignInfo(actId = HYG_SIGN_ACT_ID) {
-    return this.getData('hygSignInfo', {
-      endpointOverrides:
-        actId !== HYG_SIGN_ACT_ID
-          ? { hygSignInfo: { query: `lang=zh-cn&act_id=${actId}&region=${this.server}&uid=${this.uid}` } }
-          : undefined,
-    })
+  async getSignInfo(actId?: string) {
+    return this.getData('hygSignInfo', { actId })
   }
 
   /**
-   * 执行星布谷地米游社每日签到
+   * 执行星布谷地每日签到
    */
-  async sign(actId = HYG_SIGN_ACT_ID) {
-    return this.getData('hygSign', {
-      endpointOverrides:
-        actId !== HYG_SIGN_ACT_ID
-          ? {
-              hygSign: {
-                body: {
-                  act_id: actId,
-                  region: this.server,
-                  uid: this.uid,
-                  lang: 'zh-cn',
-                },
-              },
-            }
-          : undefined,
-    })
+  async sign(actId?: string) {
+    return this.getData('hygSign', { actId })
   }
 
   /**

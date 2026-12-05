@@ -23,15 +23,32 @@ after(async () => {
   cleanTestRuntimeData(rootDir)
 })
 
-test('MysHygApi defaults to hyg_cn and prod_gf_cn for 7-digit UIDs and maps OS UIDs to hyg_global', () => {
+test('MysHygApi infers Petit Planet regions and retains legacy ten-digit mappings', () => {
   const cnApi = new MysHygApi('1000001', 'ltuid_v2=123456; cookie_token_v2=abc')
   assert.equal(cnApi.server, HYG_SERVER_CN)
   assert.equal(cnApi.gameBiz, HYG_GAME_BIZ_CN)
   assert.equal(MysHygApi.getLtuid(cnApi.cookie), '123456')
+  assert.equal(new MysHygApi('100193020').server, HYG_SERVER_CN)
+  assert.equal(new MysHygApi('80000001').server, HYG_SERVER_CN)
 
-  const osApi = new MysHygApi('1300000001', 'ltuid=999')
-  assert.equal(osApi.server, 'prod_gf_jp')
-  assert.equal(osApi.gameBiz, HYG_GAME_BIZ_OS)
+  for (const [uid, server] of [
+    [600000001, 'prod_official_us'],
+    ['700000001', 'prod_official_eu'],
+    ['800000001', 'prod_official_asia'],
+    ['900000001', 'prod_official_cht'],
+    ['1000000001', 'prod_gf_us'],
+    ['1500000001', 'prod_gf_eu'],
+    ['1300000001', 'prod_gf_jp'],
+    ['1700000001', 'prod_gf_sg'],
+  ]) {
+    const api = new MysHygApi(uid)
+    assert.equal(api.server, server, String(uid))
+    assert.equal(api.gameBiz, HYG_GAME_BIZ_OS)
+  }
+
+  const explicitApi = new MysHygApi('800000001', '', { server: HYG_SERVER_CN })
+  assert.equal(explicitApi.server, HYG_SERVER_CN)
+  assert.equal(explicitApi.gameBiz, HYG_GAME_BIZ_CN)
 })
 
 test('MysHygApi builds hygUser, getFp, hygAuthKey, and reserved endpoint requests', () => {
@@ -273,7 +290,7 @@ test('MysHygApi builds real hyg_cn sign, gameRecordCard, and bbsUserFullInfo req
   assert.ok(signHomeReq)
   assert.equal(signHomeReq.reserved, false)
   assert.equal(signHomeReq.headers['x-rpc-signgame'], 'hyg')
-  assert.match(signHomeReq.url, /event\/luna\/home\?lang=zh-cn&act_id=e202611241658231/)
+  assert.equal(signHomeReq.url, 'https://api-takumi.mihoyo.com/event/luna/home?lang=zh-cn&act_id=e202611241658231')
 
   const signInfoReq = api.getUrl('hygSignInfo')
   assert.ok(signInfoReq)
@@ -286,7 +303,10 @@ test('MysHygApi builds real hyg_cn sign, gameRecordCard, and bbsUserFullInfo req
   assert.equal(signReq.method, 'POST')
   assert.equal(signReq.reserved, false)
   assert.equal(signReq.headers['x-rpc-signgame'], 'hyg')
-  assert.equal(JSON.parse(signReq.body).act_id, 'e202611241658231')
+  assert.equal(signReq.url, 'https://api-takumi.mihoyo.com/event/luna/sign')
+  assert.deepEqual(JSON.parse(signReq.body), {
+    act_id: 'e202611241658231', region: 'prod_gf_cn', uid: '1000001', lang: 'zh-cn',
+  })
 
   const idxReq = api.getUrl('hygIndex')
   assert.ok(idxReq)
@@ -329,6 +349,51 @@ test('MysHygApi builds real hyg_cn sign, gameRecordCard, and bbsUserFullInfo req
     uid: '1300000001',
     lang: 'zh-cn',
   })
+})
+
+test('MysHygApi sign wrappers use regional defaults and allow a custom activity ID', async () => {
+  for (const route of [
+    { uid: '100193020', base: 'https://api-takumi.mihoyo.com/event/luna', actId: 'e202611241658231', region: 'prod_gf_cn' },
+    { uid: '800000001', base: 'https://sg-act-public-api.hoyolab.com/event/luna/hyg/os', actId: 'e202611201450041' },
+  ]) {
+    const seen = []
+    const api = new MysHygApi(route.uid, 'ltuid_v2=123456', {
+      fetcher: async (url, init) => {
+        seen.push({ url, ...init })
+        return { retcode: 0, message: 'OK' }
+      },
+    })
+
+    for (const actId of [undefined, 'test-activity']) {
+      if (actId === undefined) {
+        await api.getSignHome()
+        await api.getSignInfo()
+        await api.sign()
+      } else {
+        await api.getSignHome(actId)
+        await api.getSignInfo(actId)
+        await api.sign(actId)
+      }
+
+      const expectedId = actId ?? route.actId
+      const query = `lang=zh-cn&act_id=${expectedId}`
+      const roleQuery = route.region ? `&region=${route.region}&uid=${route.uid}` : ''
+      const roleBody = route.region ? { region: route.region, uid: route.uid } : {}
+      const [home, info, sign] = seen.splice(0)
+      assert.deepEqual([home.url, info.url, sign.url], [
+        `${route.base}/home?${query}`,
+        `${route.base}/info?${query}${roleQuery}`,
+        `${route.base}/sign`,
+      ])
+      assert.deepEqual([home.method, info.method, sign.method], ['GET', 'GET', 'POST'])
+      assert.equal(home.body, undefined)
+      assert.equal(info.body, undefined)
+      assert.deepEqual(JSON.parse(sign.body), { act_id: expectedId, ...roleBody, lang: 'zh-cn' })
+      for (const req of [home, info, sign]) {
+        assert.equal(req.headers['x-rpc-signgame'], 'hyg')
+      }
+    }
+  }
 })
 
 test('MysHygApi exchangeCdkey handles success and throws MysError on -2017', async () => {

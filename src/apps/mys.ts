@@ -7,6 +7,7 @@ import settings from '../lib/settings.js'
 import { clearMysBind, getActive, getMysBind, loadStore, saveStore, setMysBind } from '../lib/accountStore.js'
 import MysHygApi, { type MysHygOption } from '../lib/mysapi.js'
 import { HYG_GAME_ID, HYG_SIGN_ACT_ID } from '../lib/mysapi/api.js'
+import { HYG_GAME_KEY, loadNoteUser, readSelectedHygRole } from '../lib/sharedRole.js'
 
 registerHelpModule({
   id: 'mys',
@@ -51,11 +52,21 @@ interface ResolvedYunzaiCk {
   device?: string
 }
 
-/**
- * 优先复用云崽（原神 / 星铁 / 绝区零共用）NoteUser 中的米游社 Cookie 列表，
- * 若未找到再回退到 Planet-Plugin 本地绑定的 Cookie。
- */
-async function resolveSharedMysCks(e: any, targetQq: string): Promise<ResolvedYunzaiCk[]> {
+function fromMysUser(mys: any): ResolvedYunzaiCk | null {
+  if (!mys?.ck) return null
+  return {
+    cookie: String(mys.ck),
+    mysUid: String(mys.ltuid || MysHygApi.getLtuid(mys.ck) || ''),
+    ...((mys.device || mys.device_id) ? { device: String(mys.device || mys.device_id) } : {}),
+  }
+}
+
+function getRoles(res: any): any[] {
+  return Array.isArray(res?.data?.list) ? res.data.list.filter((role: any) => role?.game_uid) : []
+}
+
+/** 读取 genshin 的当前星布谷地角色，只使用确实拥有该 UID 的 CK。 */
+async function resolveSharedMysAccounts(e: any, targetQq: string) {
   const selfQq = String(e?.user_id || '')
   const out: ResolvedYunzaiCk[] = []
   const seen = new Set<string>()
@@ -67,33 +78,27 @@ async function resolveSharedMysCks(e: any, targetQq: string): Promise<ResolvedYu
     out.push(item)
   }
 
-  const collectFromMysUsers = (mysUsers: Record<string, any> | undefined) => {
-    if (!mysUsers || typeof mysUsers !== 'object') return
-    for (const mys of Object.values(mysUsers)) {
-      if (mys?.ck) {
-        pushCk({
-          cookie: String(mys.ck),
-          mysUid: String(mys.ltuid || MysHygApi.getLtuid(mys.ck) || ''),
-          ...(mys.device ? { device: String(mys.device) } : {}),
-        })
-      }
+  let selected: (ResolvedYunzaiCk & { uid: string; region?: string; gameName?: string }) | null = null
+  const collectFromNoteUser = (noteUser: any) => {
+    const mysUsers = noteUser?.mysUsers || {}
+    for (const mys of Object.values(mysUsers)) pushCk(fromMysUser(mys))
+    if (!noteUser || selected) return
+
+    const role = readSelectedHygRole(noteUser)
+    if (!role) return
+    const { uid, data } = role
+    const ownsUid = (mys: any) => {
+      const uids = mys?.getUids?.(HYG_GAME_KEY) || mys?.uids?.[HYG_GAME_KEY]
+      return Array.isArray(uids) && uids.some(id => String(id) === uid)
     }
+    const owner = (data?.ltuid && (mysUsers[data.ltuid] || Object.values(mysUsers).find((mys: any) => String(mys?.ltuid) === String(data.ltuid))))
+      || Object.values(mysUsers).find(ownsUid)
+    const ck = fromMysUser(owner)
+    if (ck) selected = { ...ck, uid, region: data?.region || data?.server, gameName: data?.nickname }
   }
 
-  if (targetQq === selfQq) {
-    collectFromMysUsers(e?.user?.mysUsers)
-  }
-
-  try {
-    const mod: any = await import('../../../genshin/model/mys/NoteUser.js')
-    const NoteUser = mod?.default
-    if (NoteUser?.create) {
-      const noteUser = await NoteUser.create(targetQq)
-      collectFromMysUsers(noteUser?.mysUsers)
-    }
-  } catch {
-    // 非完整云崽环境（如单元测试）忽略
-  }
+  if (targetQq === selfQq) collectFromNoteUser(e?.user)
+  if (!selected) collectFromNoteUser(await loadNoteUser(targetQq))
 
   if (!out.length) {
     try {
@@ -119,19 +124,7 @@ async function resolveSharedMysCks(e: any, targetQq: string): Promise<ResolvedYu
     }
   }
 
-  const localBind = getMysBind(targetQq)
-  if (localBind?.cookie) {
-    pushCk({
-      cookie: localBind.cookie,
-      mysUid: localBind.mysUid || MysHygApi.getLtuid(localBind.cookie),
-    })
-  }
-  return out
-}
-
-export async function resolveSharedMysCk(e: any, targetQq: string): Promise<ResolvedYunzaiCk | null> {
-  const list = await resolveSharedMysCks(e, targetQq)
-  return list[0] || null
+  return { selected, sharedCks: out }
 }
 
 export type HygUserContext =
@@ -139,10 +132,12 @@ export type HygUserContext =
       ok: true
       uid: string
       cookie: string
+      mysUid: string
       gameName: string
       region: string
       device?: string
       api: MysHygApi
+      role?: any
     }
   | {
       ok: false
@@ -153,55 +148,37 @@ export type HygUserContext =
  * 解析当前用户的米游社 Cookie 与星布谷地角色 UID（用于签到、兑换码等需登录态操作）
  */
 export async function resolveHygUserContext(e: any, qq: string): Promise<HygUserContext> {
-  const shared = await resolveSharedMysCk(e, qq)
-  const cookie = shared?.cookie || ''
-  if (!cookie) {
-    return {
-      ok: false,
-      reason: '未检测到米游社 Cookie。请先通过云崽通用绑定（如 #扫码登录 / #绑定cookie），或私聊发送「p绑定ck <Cookie>」。',
-    }
-  }
-
+  const { selected, sharedCks } = await resolveSharedMysAccounts(e, qq)
   const active = getActive(qq)
-  let uid = active?.uid || ''
-  let gameName = active?.gameName || ''
-  let region = active?.region || ''
-
-  if (!uid) {
-    try {
-      const rolesRes = await createMysApi('0', cookie, shared?.device ? { device: shared.device } : {}).getUserGameRoles(true)
-      const list = Array.isArray(rolesRes?.data?.list) ? rolesRes.data.list : []
-      const chosen = list.find((r: any) => r?.is_chosen) || list[0]
-      if (chosen?.game_uid) {
-        uid = String(chosen.game_uid)
-        gameName = String(chosen.nickname || '')
-        region = String(chosen.region || '')
-      }
-    } catch {
-      // ignore and handle below
-    }
+  const activeUid = String(active?.uid || '')
+  const makeContext = (ck: ResolvedYunzaiCk, uid: string, region?: string, gameName?: string, role?: any): HygUserContext => {
+    const api = createMysApi(uid, ck.cookie, { device: ck.device, server: region })
+    return { ok: true, ...ck, uid, region: api.server, gameName: gameName || (activeUid === uid ? active?.gameName : '') || '', api, role }
   }
 
-  if (!uid) {
-    return {
-      ok: false,
-      reason: '未检测到已绑定的星布谷地角色 UID，请先发送「p绑定 <游戏名> <UID> <星空码>」或确认米游社已绑定角色。',
-    }
+  if (selected) {
+    return makeContext(selected, selected.uid, selected.region || (selected.uid === activeUid ? active?.region : undefined), selected.gameName)
   }
 
-  const api = createMysApi(uid, cookie, {
-    ...(shared?.device ? { device: shared.device } : {}),
-    ...(region ? { server: region } : {}),
-  })
+  const local = getMysBind(qq)
+  const localCk = local?.cookie ? { cookie: local.cookie, mysUid: local.mysUid || MysHygApi.getLtuid(local.cookie) } : null
+  const candidates = localCk ? [localCk, ...sharedCks.filter(ck => ck.cookie !== localCk.cookie)] : sharedCks
+  for (const ck of candidates) {
+    const localCandidate = ck === localCk
+    const probe = createMysApi(activeUid || '0', ck.cookie, { device: ck.device, server: active?.region || (localCandidate ? local?.region : undefined) })
+    // For older bindings without role metadata, verify ownership before using a CK with a UID.
+    const roles = getRoles(await probe.getUserGameRoles(true).catch(() => null))
+    const role = activeUid
+      ? roles.find(r => String(r.game_uid) === activeUid)
+      : roles.find(r => r.is_chosen) || roles[0]
+    if (role) return makeContext(ck, String(role.game_uid), role.region || probe.server, role.nickname, role)
+  }
 
   return {
-    ok: true,
-    uid,
-    cookie,
-    gameName,
-    region: api.server,
-    ...(shared?.device ? { device: shared.device } : {}),
-    api,
+    ok: false,
+    reason: !candidates.length
+      ? '未检测到米游社 Cookie。请先通过云崽通用绑定（如 #扫码登录 / #绑定cookie），或私聊发送「p绑定ck <Cookie>」。'
+      : '未能确认米游社 Cookie 对应的星布谷地角色。请检查云崽的星布谷地绑定，或私聊重新发送「p绑定ck <Cookie>」。',
   }
 }
 
@@ -338,7 +315,7 @@ export class MysQuery extends PlanetPlugin {
     let cookie = ''
     let device = ''
     let gameUid = ''
-    let isOther = false
+    let gameRegion = ''
 
     let hygCard: any = null
     let hygRole: any = null
@@ -372,55 +349,37 @@ export class MysQuery extends PlanetPlugin {
     } else {
       const target = await this.resolveTargetQq()
       if (!target.ok) return true
-      isOther = target.isOther
-      const cks = await resolveSharedMysCks(this.e, target.qq)
-      const active = getActive(target.qq)
-      gameUid = active?.uid || ''
-
-      if (!cks.length) {
-        await this.reply(
-          isOther
-            ? `对方（${target.qq}）尚未在云崽绑定米游社 Cookie，可使用「p资料 <米游社UID>」直接查询公开资料。`
-            : '未检测到米游社 Cookie。请先使用云崽通用绑定（如 #扫码登录 / #绑定cookie），或私聊发送「p绑定ck <Cookie>」，也可直接发送「p资料 <米游社UID/昵称>」查询公开资料。'
-        )
+      const ctx = await resolveHygUserContext(this.e, target.qq)
+      if (!ctx.ok) {
+        await this.reply(target.isOther
+          ? `未能确认对方的星布谷地绑定，可使用「p资料 <米游社UID>」查询公开资料。`
+          : ctx.reason)
         return true
       }
+      cookie = ctx.cookie
+      mysUid = ctx.mysUid
+      gameUid = ctx.uid
+      gameRegion = ctx.region
+      device = ctx.device || ''
 
-      // 遍历当前 QQ 下的多个米游社账号，优先选中包含星布谷地卡片/角色的那个
-      for (const candidate of cks) {
-        const candApi = createApi(gameUid || '0', candidate.cookie, candidate.device ? { device: candidate.device } : {})
-        const [cardRes, rolesRes] = await Promise.allSettled([
-          candApi.getGameRecordCard(candidate.mysUid),
-          candApi.getUserGameRoles(true),
-        ])
-        const cardList = cardRes.status === 'fulfilled' && Array.isArray(cardRes.value?.data?.list) ? cardRes.value.data.list : []
-        const foundCard = cardList.find((c: any) => Number(c?.game_id) === HYG_GAME_ID) || null
-        const roleList = rolesRes.status === 'fulfilled' && Array.isArray(rolesRes.value?.data?.list) ? rolesRes.value.data.list : []
-        const foundRole = roleList.find((r: any) => r?.is_chosen) || roleList[0] || null
-
-        if (!firstErrMsg) {
-          if (cardRes.status === 'rejected') firstErrMsg = cardRes.reason?.message || ''
-          else if (rolesRes.status === 'rejected') firstErrMsg = rolesRes.reason?.message || ''
-        }
-
-        if (!cookie) {
-          cookie = candidate.cookie
-          mysUid = candidate.mysUid
-          device = candidate.device || ''
-        }
-        if (foundCard || foundRole) {
-          cookie = candidate.cookie
-          mysUid = candidate.mysUid
-          device = candidate.device || ''
-          hygCard = foundCard
-          hygRole = foundRole
-          if (foundCard) break
-        }
+      const [cardRes, rolesRes] = await Promise.allSettled([
+        ctx.api.getGameRecordCard(mysUid),
+        ctx.role ? Promise.resolve(null) : ctx.api.getUserGameRoles(true),
+      ])
+      hygRole = ctx.role || null
+      if (cardRes.status === 'fulfilled') {
+        const cards = cardRes.value?.data?.list
+        hygCard = Array.isArray(cards) ? cards.find(c => Number(c?.game_id) === HYG_GAME_ID && String(c?.game_role_id) === gameUid) : null
+      } else {
+        firstErrMsg = cardRes.reason?.message || ''
+      }
+      if (!hygRole && rolesRes.status === 'fulfilled') {
+        hygRole = getRoles(rolesRes.value).find(r => String(r.game_uid) === gameUid) || null
       }
     }
 
-    const resolvedUid = String(hygRole?.game_uid || hygCard?.game_role_id || gameUid || '')
-    const resolvedRegion = String(hygRole?.region || hygCard?.region || '')
+    const resolvedUid = gameUid
+    const resolvedRegion = String(hygRole?.region || hygCard?.region || gameRegion)
 
     let hygIndexData: any = null
     let hygBasicData: any = null
@@ -488,7 +447,7 @@ export class MysQuery extends PlanetPlugin {
 
     const displayName = hygBasicData?.nickname || hygRole?.nickname || hygCard?.nickname || userInfo?.nickname || '星布谷地旅人'
     const displayUid = resolvedUid
-    const displayRegion = hygRole?.region_name || hygCard?.region_name || (hygBasicData?.galaxy_name ? `${hygBasicData.galaxy_name}星系` : '')
+    const displayRegion = hygRole?.region_name || hygCard?.region_name || (resolvedRegion === 'prod_gf_cn' ? '国服' : resolvedRegion)
     const displayLevel = hygRole?.level ?? hygCard?.level ?? hygBasicData?.planet_tree_level ?? null
 
     const hasAnyCardData = Boolean(cardStats.length || collectionSummary || categoryStats.length)
@@ -542,24 +501,21 @@ export class MysQuery extends PlanetPlugin {
 
   async signCalendar() {
     const qq = String(this.e.user_id)
-    const shared = await resolveSharedMysCk(this.e, qq)
-    const active = getActive(qq)
-    const cookie = shared?.cookie || ''
-    const uid = active?.uid || '0'
-    const api = createApi(uid, cookie, shared?.device ? { device: shared.device } : {})
+    const ctx = await resolveHygUserContext(this.e, qq)
+    const api = ctx.ok ? ctx.api : createApi('0')
 
     let homeRes: any
     try {
-      homeRes = await api.getSignHome(HYG_SIGN_ACT_ID)
+      homeRes = await api.getSignHome()
     } catch (err: any) {
       await this.reply(`获取星布谷地签到奖励日历失败：${err?.message || err}`)
       return true
     }
 
     let signInfo: any = null
-    if (cookie && uid && uid !== '0') {
+    if (ctx.ok) {
       try {
-        const infoRes = await api.getSignInfo(HYG_SIGN_ACT_ID)
+        const infoRes = await api.getSignInfo()
         signInfo = infoRes?.data || null
       } catch {
         // 仅预览月历时忽略状态查询异常
@@ -569,8 +525,8 @@ export class MysQuery extends PlanetPlugin {
     return this.renderSignPage({
       home: homeRes?.data || {},
       signInfo,
-      uid: uid !== '0' ? uid : '',
-      gameName: active?.gameName || '',
+      uid: ctx.ok ? ctx.uid : '',
+      gameName: ctx.ok ? ctx.gameName : '',
       justSigned: false,
       statusText: signInfo
         ? signInfo.is_sign
@@ -594,14 +550,14 @@ export class MysQuery extends PlanetPlugin {
     let statusText = ''
 
     try {
-      const infoRes = await api.getSignInfo(HYG_SIGN_ACT_ID)
+      const infoRes = await api.getSignInfo()
       signInfo = infoRes?.data || {}
       if (signInfo.is_sign) {
         statusText = `今日已完成签到 · 本月累计 ${signInfo.total_sign_day ?? 0} 天`
       } else {
-        await api.sign(HYG_SIGN_ACT_ID)
+        await api.sign()
         justSigned = true
-        const refreshed = await api.getSignInfo(HYG_SIGN_ACT_ID).catch(() => null)
+        const refreshed = await api.getSignInfo().catch(() => null)
         if (refreshed?.data) {
           signInfo = refreshed.data
         } else {
@@ -620,7 +576,7 @@ export class MysQuery extends PlanetPlugin {
 
     let home: any = {}
     try {
-      const homeRes = await api.getSignHome(HYG_SIGN_ACT_ID)
+      const homeRes = await api.getSignHome()
       home = homeRes?.data || {}
     } catch {
       home = {}
