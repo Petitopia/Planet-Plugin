@@ -129,7 +129,7 @@ export class Shop extends PlanetPlugin {
     const groups = ranked.map(g => ({ label: g.label, items: g.arr.map(x => ({ name: x.name, img: x.img })) }))
     return this.replyShopBoard('格连商店 · 详细（未去重）', groups, {
       pageNo, cmd: '商店 详细', enTitle: 'GLENN SHOP', deduped: false,
-      noteText: '商品数据：未去重（含重复商品）', detailHint: '指令：p商店 查看去重图',
+      noteText: '商品数据：未去重（含重复商品）', detailHint: '指令：p商店 查看去重图', extraActions: [{ text: '去重图', command: '商店' }],
     })
   }
 
