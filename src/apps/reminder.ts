@@ -9,11 +9,11 @@ import { getActivities, getVegTickets } from '../lib/siteApi.js'
 // 提醒类型：activity 活动提醒 / veg 菜价刷新提醒 / deadline 活动截止提醒
 const TYPES = { activity: '活动提醒', veg: '菜价刷新提醒', deadline: '活动截止提醒' }
 const sent = new Set()
+const DISCLAIMER = '免责声明：社区活动由主办方自行组织，本插件仅转达公开信息，不参与报名与奖励发放。请勿向任何人转账、代充、提供账号密码或验证码；奖励以主办方公告为准，谨防冒充主办方的诈骗。'
 
 // 全局提醒在 2026-12-05 之后才生效
 const ACTIVE_FROM = new Date('2026-12-05T00:00:00+08:00').getTime()
 function notYet() { return Date.now() < ACTIVE_FROM }
-
 
 function onList(type) { return settings.getConfig('subscribe')?.[`${type}OnGroups`] || [] }
 function isOn(type, gid) { return onList(type).includes(String(gid)) }
@@ -94,25 +94,62 @@ export class Reminder extends PlanetPlugin {
     return true
   }
 
+  // 各作物最高价（并列最高价返回多个星空码）
   async vegReminder() {
     if (notYet()) return
     let tickets = []
     try { tickets = await getVegTickets() } catch {}
-    // 取各菜最高价（含星空码）
-    const byCrop = {}
-    for (const t of tickets) {
-      const add = t.additional || {}
-      const crops = add.crops || []
-      const prices = add.prices || []
-      crops.forEach((c, i) => {
-        const p = Number(prices[i]); if (!Number.isFinite(p)) return
-        if (!byCrop[c] || p > byCrop[c].price) byCrop[c] = { price: p, code: t.starCode || '' }
-      })
+    const byCrop: any = {}
+    const add = (crop: string, price: any, code: string) => {
+      const p = Number(price); if (!crop || !Number.isFinite(p)) return
+      ;(byCrop[crop] = byCrop[crop] || []).push({ price: p, code: code || '' })
     }
-    const tops = Object.entries(byCrop).sort((a, b) => b[1].price - a[1].price).slice(0, 6)
-    const lines = tops.length ? tops.map(([c, v]) => `${c} 最高 ${v.price}${v.code ? `（星空码 ${v.code}）` : ''}`) : ['（今日暂无菜价数据，刷新后可查看）']
-    const msg = [`【菜价即将刷新】距离今日 12/20 点菜价刷新还有 1 小时，记得去星光小站上报今日菜价～`, ...lines].join('\n')
+    for (const t of tickets) {
+      add(t.cropName, t.price, t.starCode)
+      // cropsData 兜底（可能为 JSON 字符串或对象 {crops:[],prices:[]}）
+      let cd: any = t.cropsData
+      if (typeof cd === 'string') { try { cd = JSON.parse(cd) } catch { cd = null } }
+      if (cd) {
+        if (Array.isArray(cd)) { for (const x of cd) add(x.crop || x.name, x.price ?? x.value, x.starCode || t.starCode) }
+        else if (Array.isArray(cd.crops) && Array.isArray(cd.prices)) { cd.crops.forEach((c: string, i: number) => add(c, cd.prices[i], t.starCode)) }
+      }
+    }
+    const crops = Object.keys(byCrop)
+    const maxOf = (c: string) => Math.max(...byCrop[c].map((x: any) => x.price))
+    crops.sort((a, b) => maxOf(b) - maxOf(a))
+    const tops = crops.slice(0, 6)
+    const lines = tops.length
+      ? tops.map((c) => {
+          const max = maxOf(c)
+          const codes = [...new Set(byCrop[c].filter((x: any) => x.price === max && x.code).map((x: any) => x.code))]
+          return `${c} 最高 ${max}${codes.length ? `（星空码 ${codes.join('、')}）` : ''}`
+        })
+      : ['（今日暂无菜价数据，刷新后可查看）']
+    const msg = ['【菜价即将刷新】距离今日 12/20 点菜价刷新还有 1 小时，快去以下星球出售吧～', ...lines].join('\n')
     await broadcast('veg', msg)
+  }
+
+  // 活动详情（合并聊天记录，图片作为记录内节点）
+  buildActivityNodes(a: any) {
+    const seg: any = (globalThis as any).segment
+    const nodes: any[] = []
+    if (a.imageUrl && seg && seg.image) nodes.push({ message: seg.image(a.imageUrl), nickname: '活动宣传图', user_id: '' })
+    nodes.push({ message: `${a.title}\n主办方：${a.organizer || '-'}`, nickname: '活动', user_id: '' })
+    nodes.push({ message: `报名：${a.signupTime || '-'}\n开始：${a.startTime || '-'}\n结束：${a.endTime || '-'}`, nickname: '时间', user_id: '' })
+    nodes.push({ message: a.link || '见主办方公告', nickname: '参与方式', user_id: '' })
+    nodes.push({ message: String(a.reward || '-').replace(/\n/g, ' / '), nickname: '活动奖励', user_id: '' })
+    nodes.push({ message: a.detail || '-', nickname: '活动详情', user_id: '' })
+    nodes.push({ message: DISCLAIMER, nickname: '免责声明', user_id: '' })
+    return nodes
+  }
+
+  async broadcastDetail(a: any, type: string) {
+    if (typeof Bot === 'undefined' || !Bot.gl) return
+    const nodes = this.buildActivityNodes(a)
+    for (const gid of Bot.gl.keys()) {
+      if (!isOn(type, gid)) continue
+      try { const g: any = Bot.pickGroup(gid); if (!g || !g.makeForwardMsg) continue; const fwd = await g.makeForwardMsg(nodes); await g.sendMsg(fwd) } catch {}
+    }
   }
 
   async activityReminder() {
@@ -124,13 +161,13 @@ export class Reminder extends PlanetPlugin {
       const end = parseTime(a.endTime)
       const base = `【${a.title}】${a.link ? '\n' + a.link : ''}`
       if (start && nearNow(start, 60 * 60 * 1000) && !sent.has(`${a.id}:soon`)) {
-        sent.add(`${a.id}:soon`); await broadcast('activity', `【活动提醒 · 即将开始】1 小时后开始 ${base}`)
+        sent.add(`${a.id}:soon`); await broadcast('activity', `【活动提醒 · 即将开始】1 小时后开始 ${base}`); await this.broadcastDetail(a, 'activity')
       }
       if (start && nearNow(start, 0) && !sent.has(`${a.id}:start`)) {
-        sent.add(`${a.id}:start`); await broadcast('activity', `【活动提醒 · 已开始】${base}`)
+        sent.add(`${a.id}:start`); await broadcast('activity', `【活动提醒 · 已开始】${base}`); await this.broadcastDetail(a, 'activity')
       }
       if (end && nearNow(end, 24 * 60 * 60 * 1000) && !sent.has(`${a.id}:deadline`)) {
-        sent.add(`${a.id}:deadline`); await broadcast('deadline', `【活动截止提醒 · 明天结束】${base}`)
+        sent.add(`${a.id}:deadline`); await broadcast('deadline', `【活动截止提醒 · 明天结束】${base}`); await this.broadcastDetail(a, 'deadline')
       }
     }
   }

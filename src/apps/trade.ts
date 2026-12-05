@@ -1,10 +1,12 @@
 // @ts-nocheck
 import _ from 'lodash'
 import { rulePrefix, TRADE_COMPLIANCE_TIP } from '../lib/common.js'
+import { fuzzyFilter } from '../utils/fuzzy.js'
 import { registerHelpModule } from '../lib/helpRegistry.js'
 import { PlanetPlugin } from '../lib/plugin.js'
 import settings from '../lib/settings.js'
 import { getConsignment, getWanted, publishConsignment, publishWanted } from '../lib/siteApi.js'
+import { resolveImg } from '../lib/planetData.js'
 
 registerHelpModule({
   id: 'trade',
@@ -38,8 +40,8 @@ export class Trade extends PlanetPlugin {
     try {
       if (kind === '寄售') await publishConsignment(bind, itemName, count || 1, price)
       else await publishWanted(bind, itemName, count || 1)
-      await this.reply(`${kind}已发布到星光小站：${itemName} ×${count || 1}${price ? ' 参考价 ' + price : ''}\n（发布身份：${bind.gameName || bind.nickname} / ${bind.uid}）\n${TRADE_COMPLIANCE_TIP}`)
-    } catch (e) { await this.reply(`发布失败：${e?.message || e}`) }
+      await this.tradeReply(`${kind}已发布到星光小站：${itemName} ×${count || 1}${price ? ' 参考价 ' + price : ''}\n（发布身份：${bind.gameName || bind.nickname} ｜ 星空码：${bind.starCode}）\n${TRADE_COMPLIANCE_TIP}`)
+    } catch (e) { await this.tradeReply(`发布失败：${e?.message || e}`) }
     return true
   }
 
@@ -49,13 +51,13 @@ export class Trade extends PlanetPlugin {
     const kind = m?.[1] || '寄售'; const kw = (m?.[2] || '').trim()
     try {
       let items = kind === '寄售' ? await getConsignment() : await getWanted()
-      if (kw) items = items.filter(i => (i.itemName || '').includes(kw))
-      if (!items.length) { await this.reply(`${kind}${kw ? `「${kw}」` : ''}暂无数据。`); return true }
-      const rows = items.map(i => ({ name: i.itemName, meta: `${i.count ? '×' + i.count + ' ' : ''}${i.price ? '价 ' + i.price + ' ' : ''}${i.authorName || ''}`, img: null }))
+      if (kw) { const b = items.filter(i => (i.itemName || '').includes(kw)); items = b.length ? b : fuzzyFilter(items, kw, i => i.itemName || '') }
+      if (!items.length) { await this.tradeReply(`${kind}${kw ? `「${kw}」` : ''}暂无数据。`); return true }
       const title = `星光小站 · ${kind}${kw ? ' · ' + kw : ''}`
-      const fb = [`【${title}】共 ${rows.length} 条`, ...rows.slice(0, 40).map((r, i) => `${i + 1}. ${r.name}（${r.meta}）`)].join('\n')
-      return this.replyPaged(title, rows, { cols: 4, banner: { kind: 'brand' }, enTitle: 'TRADE' })
-    } catch (e) { await this.reply(`读取${kind}失败：${e?.message || e}`) }
+      const norm = items.map(i => ({ name: i.itemName, star: i.starCode || '-', author: i.authorName || '', count: i.count, price: i.price, note: i.note }))
+      const line = (it: any) => `${kind}：${it.name}${it.count ? ' ×' + it.count : ''}${it.price ? '  参考价 ' + it.price : ''}${it.note ? '  ' + it.note : ''}`
+      return this.replyTextForward(title, this.groupStarEntries(norm, line), '使用星空码访问星球即可')
+    } catch (e) { await this.tradeReply(`读取${kind}失败：${e?.message || e}`) }
     return true
   }
 }

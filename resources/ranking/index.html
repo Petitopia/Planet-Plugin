@@ -27,7 +27,7 @@
   {{each entries row idx}}
   <div class="rank-row">
     <span class="pos {{idx < 3 ? 'top' : ''}}">#{{idx + 1}}</span>
-    <span class="sp">{{row.species}}</span>
+    <span class="sp">{{if row.img}}<img src="{{row.img}}" style="width:26px;height:26px;object-fit:contain;vertical-align:middle;margin-right:6px;border-radius:6px;background:rgba(255,255,255,.06)"/>{{/if}}{{row.species}}</span>
     <span class="cat">{{row.category}}</span>
     <span class="sz">{{row.sizeCm}} cm</span>
     <span class="cnt">{{row.catchCount || 1}} 次</span>

@@ -5,7 +5,7 @@ import { PlanetPlugin } from '../lib/plugin.js'
 import settings from '../lib/settings.js'
 import { sourceManager } from '../lib/sources/manager.js'
 import { submitRanking } from '../lib/siteApi.js'
-import { getCreatures } from '../lib/planetData.js'
+import { getCreatures, resolveImg } from '../lib/planetData.js'
 import { resolveAlias } from '../utils/fuzzy.js'
 
 registerHelpModule({
@@ -95,6 +95,7 @@ export class Ranking extends PlanetPlugin {
       .filter(e => e.status === 'approved')
       .sort((a, b) => b.sizeCm - a.sizeCm)
       .slice(0, 12)
+      .map(e => ({ ...e, img: resolveImg(e.species) }))
 
     if (!entries.length) {
       await this.reply(

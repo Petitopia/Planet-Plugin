@@ -7,7 +7,7 @@ import settings from './settings.js'
 import version from './version.js'
 import { readJson } from './storage.js'
 import { getActive } from './accountStore.js'
-import { appendButtons } from './buttons.js'
+import { PlanetButtons, appendButtons } from './buttons.js'
 
 export class PlanetPlugin extends plugin {
   /**
@@ -153,6 +153,71 @@ export class PlanetPlugin extends plugin {
    * 优先图片渲染并附加 QQBot 按钮；渲染不可用或失败时自动回退纯文本
    */
   /** 列表分页渲染并合并转发（大列表用）；banner 控制页头警示/品牌 */
+  groupStarEntries(items: any[], lineFn: (it: any) => string): any[] {
+    const map = new Map<string, any>()
+    for (const it of (items || [])) {
+      const k = String(it.star || '-')
+      if (!map.has(k)) map.set(k, { star: k, author: it.author || '', lines: [] })
+      const g = map.get(k)
+      g.lines.push(lineFn(it))
+      if (!g.author && it.author) g.author = it.author
+    }
+    const out: any[] = []
+    for (const g of map.values()) {
+      out.push({ nick: g.author || '星光小站', text: `星空码 ${g.star}${g.author ? ' ｜ ' + g.author : ''}\n` + g.lines.join('\n') })
+    }
+    return out
+  }
+
+  async tradeReply(msg: string): Promise<any> { return this.reply('使用星空码访问星球即可\n' + msg) }
+
+  async replyGroupedPages(title: string, groups: any[], opts: any = {}): Promise<boolean> {
+    const PER = opts.page || 100
+    const cols = opts.cols || 6
+    const total = (groups || []).reduce((a: number, g: any) => a + (g.items || []).length, 0)
+    if (!total) { await this.reply(`【${title}】暂无数据`); return true }
+    const pages: any[][] = []
+    let cur: any[] = [], cnt = 0
+    for (const g of groups) {
+      const gl = (g.items || []).length
+      if (cnt > 0 && cnt + gl > PER) { pages.push(cur); cur = []; cnt = 0 }
+      cur.push(g); cnt += gl
+    }
+    if (cur.length) pages.push(cur)
+    const pageNo = Math.min(Math.max(1, Number(opts.pageNo) || 1), pages.length)
+    const pg = pages[pageNo - 1]
+    const hint = pages.length > 1 ? `翻页指令：p${opts.cmd || ''} <页码>（第 ${pageNo}/${pages.length} 页，共 ${total} 件）` : ''
+    const img = await this.render('datalist/index.html', {
+      enTitle: opts.enTitle || 'PLANET LIST', title,
+      subtitle: pages.length > 1 ? `第 ${pageNo}/${pages.length} 页 · 共 ${total} 件` : `共 ${total} 件`,
+      cols, banner: opts.banner, compact: true,
+      groups: pg.map((g: any) => ({ label: g.label, count: `${(g.items || []).length}件`, items: g.items })),
+      foot: hint,
+    }, { retType: 'base64' })
+    if (!img) { await this.reply(`【${title}】共 ${total} 件`); return true }
+    const pb = new PlanetButtons(this.e)
+    const rows: any[] = []
+    if (pageNo > 1) rows.push([pb.button('上一页', `${opts.cmd || ''} ${pageNo - 1}`.trim())])
+    if (pageNo < pages.length) rows.push([pb.button('下一页', `${opts.cmd || ''} ${pageNo + 1}`.trim())])
+    await this.reply(appendButtons(img, pb.make(rows)))
+    return true
+  }
+
+  async replyTextForward(title: string, entries: any[], tip?: string, showCount: boolean = true): Promise<boolean> {
+    const e: any = this.e
+    const uid = String(e?.user_id || '')
+    const list = (entries || []).filter((x: any) => x && (x.text || x.image))
+    if (!list.length) { await this.reply(`【${title}】暂无数据`); return true }
+    const nodes = [{ message: `${tip ? tip + '\n' : ''}${title}${showCount ? `（共 ${list.length} 项）` : ''}`, nickname: '星光小站', user_id: uid },
+      ...list.map((en: any) => ({ message: en.image || String(en.text), nickname: String(en.nick || '星光小站'), user_id: uid }))]
+    try {
+      if (e?.group?.makeForwardMsg) { await this.reply(await e.group.makeForwardMsg(nodes)); return true }
+      if (e?.friend?.makeForwardMsg) { await this.reply(await e.friend.makeForwardMsg(nodes)); return true }
+    } catch {}
+    await this.reply(`【${title}】\n` + list.filter((x: any) => x.text).map((x: any) => x.text).join('\n\n'))
+    return true
+  }
+
   async replyPaged(title: string, rows: any[], opts: any = {}): Promise<boolean> {
     const PAGE = opts.page || 150
     const cols = opts.cols || 6
@@ -160,13 +225,30 @@ export class PlanetPlugin extends plugin {
     const enTitle = opts.enTitle || 'PLANET CODEX'
     if (!rows || !rows.length) { await this.reply(`【${title}】暂无数据`); return true }
     const pages = Math.ceil(rows.length / PAGE)
+    if (opts.firstOnly && pages > 1) {
+      const pageNo = Math.min(Math.max(1, Number(opts.pageNo) || 1), pages)
+      const sub = rows.slice((pageNo - 1) * PAGE, pageNo * PAGE)
+      const hint = `翻页指令：p${opts.cmd || ''} <页码>（第 ${pageNo}/${pages} 页，共 ${rows.length} 项）`
+      const img = await this.render('datalist/index.html', {
+        enTitle, title,
+        subtitle: `第 ${pageNo}/${pages} 页 · 共 ${rows.length} 项`,
+        cols, banner, groups: [{ items: sub }], foot: hint,
+      }, { retType: 'base64' })
+      if (!img) { await this.reply(`【${title}】共 ${rows.length} 项`); return true }
+      const pb = new PlanetButtons(this.e)
+      const br: any[] = []
+      if (pageNo > 1) br.push([pb.button('上一页', `${opts.cmd || ''} ${pageNo - 1}`.trim())])
+      if (pageNo < pages) br.push([pb.button('下一页', `${opts.cmd || ''} ${pageNo + 1}`.trim())])
+      await this.reply(appendButtons(img, pb.make(br)))
+      return true
+    }
     const imgs: any[] = []
     for (let i = 0; i < pages; i++) {
       const sub = rows.slice(i * PAGE, (i + 1) * PAGE)
       const img = await this.render('datalist/index.html', {
         enTitle, title,
         subtitle: pages > 1 ? `第 ${i + 1}/${pages} 页 · 共 ${rows.length} 项` : `共 ${rows.length} 项`,
-        cols, banner, groups: [{ items: sub }], foot: `共 ${rows.length} 项`,
+        cols, banner, groups: [{ items: sub }], warnText: opts.warnText, foot: opts.foot || `共 ${rows.length} 项`,
       }, { retType: 'base64' })
       if (img) imgs.push({ img, i })
     }

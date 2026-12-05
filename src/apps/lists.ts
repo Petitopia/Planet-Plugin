@@ -8,6 +8,17 @@ import { getCreatures, getFlowers, getNeighbors, getRecipes, getCatalog, getImg 
 import { buildAllCharts } from '../lib/flowerChart.js'
 
 const WARN = '数据来源于星布谷地三测，具体请以公测正式内容为准。'
+function gradeColor(q, mode = 'SABC') {
+  if (q == null || q === '') return '#fff7e6'
+  const s = String(q).trim()
+  const GOLD = '#ffd24a', PURPLE = '#c8a6ff', BLUE = '#5ea0ff', WHITE = '#ffffff', RAINBOW = '#ff8adf'
+  if (s === 'S' || s === '金色' || s === '金') return GOLD
+  if (s === 'A' || s === '紫色' || s === '紫') return PURPLE
+  if (s === 'B' || s === '蓝色' || s === '蓝') return mode === 'SABC' ? BLUE : WHITE
+  if (s === 'C' || s === '白色' || s === '白') return WHITE
+  if (s === '幻彩') return RAINBOW
+  return '#fff7e6'
+}
 const WARN_BANNER = { kind: 'warn', text: WARN }
 
 registerHelpModule({
@@ -43,7 +54,7 @@ export class Lists extends PlanetPlugin {
     try {
       if (kind === '海洋生物' || kind === '海岸生物' || kind === '陆地生物') {
         const map = { 海洋生物: '水生生物', 海岸生物: '海岸生物', 陆地生物: '陆地生物' }
-        rows = getCreatures().filter(c => c.subcategory === map[kind]).map(c => ({ name: c.name, img: getImg(c.name), meta: c.quality || '' }))
+        rows = getCreatures().filter(c => c.subcategory === map[kind]).map(c => ({ name: c.name, img: getImg(c.name), meta: c.quality || '', color: gradeColor(c.quality, 'SAB') }))
         title = `${kind}图鉴`
       } else if (kind === '花卉') {
         return this.renderFlowerList()
@@ -51,11 +62,11 @@ export class Lists extends PlanetPlugin {
         cols = 4
         rows = getNeighbors().map(n => ({ name: n.name, img: getImg(n.name), meta: n.job || '' }))
       } else if (kind === '菜谱') {
-        rows = getRecipes().map(r => ({ name: r.name, img: getImg(r.name), meta: r.category || '' }))
+        rows = getRecipes().map(r => ({ name: r.name, img: getImg(r.name), meta: r.category || '', color: gradeColor(r.quality, 'SAB') }))
       } else if (kind === '家具') {
-        rows = getCatalog().items.filter(i => i.category === '家具').map(i => ({ name: i.name, img: getImg(i.name), meta: i.subcategory || '' }))
+        rows = getCatalog().items.filter(i => i.category === '家具').map(i => ({ name: i.name, img: getImg(i.name), meta: i.subcategory || '', color: gradeColor(i.quality, 'SABC') }))
       } else if (kind === '服饰') {
-        rows = getCatalog().items.filter(i => i.category === '服饰').map(i => ({ name: i.name, img: getImg(i.name), meta: i.subcategory || '' }))
+        rows = getCatalog().items.filter(i => i.category === '服饰').map(i => ({ name: i.name, img: getImg(i.name), meta: i.subcategory || '', color: gradeColor(i.quality, 'SABC') }))
       }
     } catch (e) {
       await this.reply(`读取${kind}数据失败：${e?.message || e}`)

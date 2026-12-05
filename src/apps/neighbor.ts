@@ -1,10 +1,11 @@
 // @ts-nocheck
 import _ from 'lodash'
+import { fuzzyFilter } from '../utils/fuzzy.js'
 import { rulePrefix } from '../lib/common.js'
 import { registerHelpModule } from '../lib/helpRegistry.js'
 import { PlanetPlugin } from '../lib/plugin.js'
 import settings from '../lib/settings.js'
-import { getNeighbors, getImg } from '../lib/planetData.js'
+import { getNeighbors, getImg, resolveImg } from '../lib/planetData.js'
 
 registerHelpModule({
   id: 'codex',
@@ -37,7 +38,7 @@ export class Neighbor extends PlanetPlugin {
     const q = (m?.[1] || '').trim()
     if (!q) return this.hint()
     const all = getNeighbors()
-    const n = all.find((x: any) => x.name === q) || all.find((x: any) => x.name.includes(q))
+    const n = all.find((x: any) => x.name === q) || all.find((x: any) => x.name.includes(q)) || fuzzyFilter(all, q, (x: any) => x.name)[0]
     if (!n) { await this.reply(`未找到友邻「${q}」。可发送「p友邻列表」查看全部。`); return true }
     const rows = [
       { label: '出身', value: n.origin || '-' },
@@ -51,7 +52,7 @@ export class Neighbor extends PlanetPlugin {
       { name: '好感', meta: g['好感'] || '-' },
       { name: '反感', meta: g['反感'] || '-' },
     ]
-    const likeItems = (n.likes || []).slice(0, 8).map((l: any) => ({ name: l.name, meta: '' }))
+    const likeItems = (n.likes || []).slice(0, 8).map((l: any) => ({ name: l.name, meta: '', img: getImg(l.name) || resolveImg(l.name) }))
     const fb = [
       `【友邻 · ${n.name}】`, `出身：${n.origin || '-'}｜职业：${n.job || '-'}｜生日：${n.birthday || '-'}`,
       `能力：${n.intro_title || '-'}`, '', '送礼攻略：',
