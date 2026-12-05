@@ -23,7 +23,6 @@ export class PlanetButtons {
             text,
             callback: `${prefix}${command}`,
             toCallback: true,
-            permission: this.userId,
         };
     }
     make(rows) {

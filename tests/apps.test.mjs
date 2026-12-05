@@ -347,6 +347,7 @@ test('F12 Shop renders grouped images by default and falls back to text when ren
     assert.match(payload.subtitle, /第 1\/2 页 · 共 102 件/)
     const button = first._replies[0][1].data[0][0]
     assert.equal(button.callback, '#星布谷地商店 2')
+    assert.equal(Object.hasOwn(button, 'permission'), false)
 
     const second = createMockEvent({ msg: button.callback })
     await dispatchApp(Shop, second)
