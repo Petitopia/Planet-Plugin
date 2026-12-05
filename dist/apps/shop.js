@@ -87,24 +87,35 @@ export class Shop extends PlanetPlugin {
             await this.tradeReply(kw ? `格连商店暂无「${kw}」相关商品。` : '格连商店暂无已发布商品。');
             return true;
         }
-        const seen = new Set();
-        const byStar = new Map();
+        const byLabel = new Map();
         for (const item of items) {
             const name = String(item.itemName || '').trim();
             const star = String(item.starCode || '');
             const validStar = /^[A-Za-z0-9]{4,20}$/.test(star);
-            if (!name || seen.has(name) || (!kw && !validStar))
+            if (!name || (!kw && !validStar))
                 continue;
             const label = validStar ? `星空码 ${star}` : item.authorUid ? `UID ${item.authorUid}` : '未提供有效星空码';
-            seen.add(name);
-            const group = byStar.get(label) || [];
-            group.push({ name, img: resolveImg(name) });
-            byStar.set(label, group);
+            const group = byLabel.get(label) || [];
+            group.push({ name, createdAt: String(item.createdAt || ''), img: resolveImg(name) });
+            byLabel.set(label, group);
         }
-        const groups = [...byStar.keys()].sort().map(label => ({
-            label,
-            items: byStar.get(label).sort((a, b) => a.name.localeCompare(b.name, 'zh')),
-        }));
+        const ranked = [...byLabel.entries()].map(([label, arr]) => {
+            arr.sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+            return { label, arr, count: arr.length, firstAt: arr[0]?.createdAt || '' };
+        }).sort((a, b) => (a.firstAt || '').localeCompare(b.firstAt || '') || b.count - a.count || a.label.localeCompare(b.label));
+        const seen = new Set();
+        const groups = [];
+        for (const g of ranked) {
+            const kept = [];
+            for (const it of g.arr) {
+                if (seen.has(it.name))
+                    continue;
+                seen.add(it.name);
+                kept.push({ name: it.name, img: it.img });
+            }
+            if (kept.length)
+                groups.push({ label: g.label, items: kept });
+        }
         return this.replyShopBoard(title, groups, { pageNo: Number(page?.[1] || 1), cmd: '商店', enTitle: 'GLENN SHOP', keyword: kw, deduped: true, detailHint: '指令：p商店 详细 查看未去重完整数据' });
     }
     async detailed() {
