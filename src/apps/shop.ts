@@ -14,7 +14,7 @@ registerHelpModule({
   icon: '💰',
   priority: 30,
   items: [
-    { title: '格连商店', desc: '查看星光小站格连商店已发布商品，或按名称筛选', commands: ['商店', '商店 <商品名>'] },
+    { title: '格连商店', desc: '默认按星空码分组出图，支持按商品名筛选和翻页', commands: ['商店', '商店 <商品名>', '商店 <页码> [商品名]'] },
     { title: '发布商品', desc: '把商品发布到星光小站，可一次发多个（商品名用空格分隔，需绑定账号）', commands: ['商店 发布 <商品名1> <商品名2> …'] },
     { title: '特色花卉种子', desc: '查看/筛选星光小站特色花卉种子数据', commands: ['花卉种子', '花卉种子 <花卉名>'] },
   ],
@@ -59,45 +59,45 @@ export class Shop extends PlanetPlugin {
   async listShop() {
     const raw = this.parseMsgPrefix()
     const m = /^商店(?:\s+(.+))?$/.exec(raw)
-    let kw = (m?.[1] || '').trim()
-    const pm = /^图片(?:\s*(\d+))?$/.exec(kw)
-    const imageMode = !!pm
-    const pageNo = pm && pm[1] ? Number(pm[1]) : 1
-    if (imageMode) kw = ''
-    let rows = []
-    let norm = []
-    let itemsAll: any[] = []
+    const arg = (m?.[1] || '').trim()
+    const page = /^(\d+)(?:\s+(.+))?$/.exec(arg)
+    const kw = page ? (page[2] || '').trim() : arg
     let title = '格连商店'
+    let items
     try {
-      let items = await getShopItems()
-      itemsAll = items
-      if (kw) { const b = items.filter(i => (i.itemName || '').includes(kw)); items = b.length ? b : fuzzyFilter(items, kw, i => i.itemName || '') }
-      rows = items.map(i => ({ name: i.itemName, meta: `${i.authorName || '匿名'}${i.starCode ? ' · ' + i.starCode : ''}`, img: resolveImg(i.itemName) }))
-      norm = items.map(i => ({ name: i.itemName, star: i.starCode || '-', author: i.authorName || '' }))
-      if (!rows.length && kw) {
-        // 退而查特色花卉种子
-        let fl = await getFeaturedFlowers()
-        fl = fl.filter(f => (f.flower || '').includes(kw))
-        if (fl.length) { title = `花卉种子 · ${kw}`; rows = fl.map(f => ({ name: f.flower, meta: f.starCode || f.authorUid || '', img: resolveImg(f.flower) })); norm = fl.map(f => ({ name: f.flower, star: f.starCode || f.authorUid || '-', author: '' })) }
+      items = await getShopItems()
+      if (kw) {
+        const matches = items.filter(i => (i.itemName || '').includes(kw))
+        items = matches.length ? matches : fuzzyFilter(items, kw, i => i.itemName || '')
+        if (!items.length) {
+          const flowers = (await getFeaturedFlowers()).filter(f => (f.flower || '').includes(kw))
+          if (flowers.length) {
+            title = `花卉种子 · ${kw}`
+            items = flowers.map(f => ({ itemName: f.flower, starCode: f.starCode, authorUid: f.authorUid }))
+          }
+        }
       }
     } catch (e) { await this.tradeReply(`读取格连商店失败：${e?.message || e}`); return true }
-    if (!rows.length) { await this.tradeReply(kw ? `格连商店暂无「${kw}」相关商品。` : '格连商店暂无已发布商品。'); return true }
-    if (imageMode) {
-      const seen = new Set<string>()
-      const byStar = new Map<string, any[]>()
-      for (const it of (itemsAll || [])) {
-        const nm = String(it.itemName || '').trim()
-        if (!nm || seen.has(nm)) continue
-        seen.add(nm)
-        if (!it.starCode || !/^[A-Za-z0-9]{4,20}$/.test(String(it.starCode))) continue
-        const k = it.starCode
-        if (!byStar.has(k)) byStar.set(k, [])
-        byStar.get(k)!.push({ name: nm, img: resolveImg(nm) })
-      }
-      const grp = [...byStar.keys()].sort().map((k) => ({ label: `星空码 ${k}`, items: byStar.get(k)!.sort((a, b) => a.name.localeCompare(b.name, 'zh')) }))
-      return this.replyGroupedPages(title, grp, { cols: 6, page: 100, pageNo, cmd: '商店 图片', banner: { kind: 'brand' }, enTitle: 'GLENN SHOP' })
+    if (!items.length) { await this.tradeReply(kw ? `格连商店暂无「${kw}」相关商品。` : '格连商店暂无已发布商品。'); return true }
+
+    const seen = new Set<string>()
+    const byStar = new Map<string, { name: string; img: string | null }[]>()
+    for (const item of items) {
+      const name = String(item.itemName || '').trim()
+      const star = String(item.starCode || '')
+      const validStar = /^[A-Za-z0-9]{4,20}$/.test(star)
+      if (!name || seen.has(name) || (!kw && !validStar)) continue
+      const label = validStar ? `星空码 ${star}` : item.authorUid ? `UID ${item.authorUid}` : '未提供有效星空码'
+      seen.add(name)
+      const group = byStar.get(label) || []
+      group.push({ name, img: resolveImg(name) })
+      byStar.set(label, group)
     }
-    return this.replyTextForward(title, this.groupStarEntries(norm, it => `· ${it.name}`), '使用星空码访问星球即可')
+    const groups = [...byStar.keys()].sort().map(label => ({
+      label,
+      items: byStar.get(label)!.sort((a, b) => a.name.localeCompare(b.name, 'zh')),
+    }))
+    return this.replyGroupedPages(title, groups, { pageNo: Number(page?.[1] || 1), cmd: '商店', enTitle: 'GLENN SHOP', keyword: kw })
   }
 
   async flowerSeeds() {

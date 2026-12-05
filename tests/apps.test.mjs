@@ -265,6 +265,104 @@ test('F10 Neighbor, F11 Island, F12 Shop, F13 News, F15 Code, F18 PlanetShare, A
   }
 })
 
+test('F12 Shop renders grouped images by default and falls back to text when rendering fails', async () => {
+  const previousFetch = globalThis.fetch
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    const req = new URL(url)
+    if (!req.pathname.endsWith('/shop/shop/items')) return previousFetch(url, init)
+    calls.push(req.searchParams.get('cursor'))
+    assert.equal(req.searchParams.get('limit'), '100')
+    if (req.searchParams.has('cursor')) {
+      return mockJson({ items: [
+        { item_name: '月光桌', star_code: 'BBBB' },
+        { item_name: '测试商品0', star_code: 'CCCC' },
+        { item_name: '测试商品追加', star_code: 'BBBB' },
+      ] })
+    }
+    return mockJson({ hasMore: true, nextCursor: 'next+/=', items: Array.from({ length: 100 }, (_, i) => ({
+      item_name: `测试商品${i}`, star_code: 'AAAA',
+    })) })
+  }
+  try {
+    const filtered = createMockEvent({ msg: 'p商店 月光桌' })
+    await dispatchApp(Shop, filtered)
+    assert.deepEqual(filtered._renders[0].payload.groups.map(g => [g.label, g.items.map(i => i.name)]), [['星空码 BBBB', ['月光桌']]])
+    assert.deepEqual(filtered._replies, ['[IMAGE:datalist/index.html]'])
+    assert.deepEqual(calls, [null, 'next+/='])
+
+    const first = createMockEvent({ msg: 'p商店', adapter: 'QQBot' })
+    await dispatchApp(Shop, first)
+    assert.equal(first._renders.length, 1)
+    const payload = first._renders[0].payload
+    assert.equal(payload.compact, true)
+    assert.equal(payload.groups[0].items.length, 100)
+    assert.match(payload.subtitle, /第 1\/2 页 · 共 102 件/)
+    const button = first._replies[0][1].data[0][0]
+    assert.equal(button.callback, '#星布谷地商店 2')
+
+    const second = createMockEvent({ msg: button.callback })
+    await dispatchApp(Shop, second)
+    assert.deepEqual(second._renders[0].payload.groups.map(g => [g.label, g.items.map(i => i.name).sort()]), [['星空码 BBBB', ['月光桌', '测试商品追加']]])
+
+    const filteredFirst = createMockEvent({ msg: 'p商店 测试商品', adapter: 'QQBot' })
+    await dispatchApp(Shop, filteredFirst)
+    const filteredButton = filteredFirst._replies[0][1].data[0][0]
+    assert.equal(filteredButton.callback, '#星布谷地商店 2 测试商品')
+    const filteredPage = createMockEvent({ msg: filteredButton.callback })
+    await dispatchApp(Shop, filteredPage)
+    assert.deepEqual(filteredPage._renders[0].payload.groups.map(g => [g.label, g.items.map(i => i.name)]), [['星空码 BBBB', ['测试商品追加']]])
+
+    const fallback = createMockEvent({ msg: 'p商店' })
+    fallback.runtime.render = async () => { throw new Error('mock render failure') }
+    await dispatchApp(Shop, fallback)
+    assert.match(fallback._replies[0], /星空码 AAAA\n· 测试商品/)
+    assert.doesNotMatch(fallback._replies[0], /月光桌/)
+
+    const noRuntime = createMockEvent({ msg: 'p商店 2', noRuntime: true })
+    await dispatchApp(Shop, noRuntime)
+    assert.match(noRuntime._replies[0], /星空码 BBBB\n/)
+    assert.match(noRuntime._replies[0], /· 月光桌/)
+
+    globalThis.fetch = async (url, init) => String(url).includes('/shop/shop/items')
+      ? mockJson({ items: [] })
+      : previousFetch(url, init)
+    const flowers = createMockEvent({ msg: 'p商店 向日葵' })
+    await dispatchApp(Shop, flowers)
+    assert.equal(flowers._renders[0].payload.title, '花卉种子 · 向日葵')
+    assert.deepEqual(flowers._replies, ['[IMAGE:datalist/index.html]'])
+  } finally {
+    globalThis.fetch = previousFetch
+  }
+})
+
+test('F12 Shop batch publish requires binding and reports partial failure', async () => {
+  const previousFetch = globalThis.fetch
+  const posted = []
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).includes('/shop/shop/items') || init?.method !== 'POST') return previousFetch(url, init)
+    const { itemName } = JSON.parse(init.body)
+    posted.push(itemName)
+    return itemName === '木桌' ? mockJson({}, 400) : mockJson({ id: 'shop-created' })
+  }
+  try {
+    const unbound = createMockEvent({ msg: 'p商店 发布 竹笋 木桌', user_id: 98765 })
+    await dispatchApp(Shop, unbound)
+    assert.match(unbound._replies[0], /先绑定账号/)
+    assert.deepEqual(posted, [])
+
+    const user_id = 654321
+    await dispatchApp(Account, createMockEvent({ msg: 'p绑定 云果 1000001 ABCD1234', user_id }))
+    const batch = createMockEvent({ msg: 'p商店 发布 竹笋  木桌 树胶', user_id })
+    await dispatchApp(Shop, batch)
+    assert.deepEqual(posted, ['竹笋', '木桌', '树胶'])
+    assert.match(batch._replies[0], /成功 2 件，失败 1 件/)
+    assert.match(batch._replies[0], /失败：\n· 木桌（/)
+  } finally {
+    globalThis.fetch = previousFetch
+  }
+})
+
 test('F8 Trade requires bind for publish and lists consignment/wanted', async () => {
   const unbound = createMockEvent({ msg: 'p寄售 发布 笋 10 50', user_id: 333333 })
   await dispatchApp(Trade, unbound)

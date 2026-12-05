@@ -26,13 +26,15 @@ const num = v => (v == null || v === '' ? null : Number(v))
 
 // ---------- 读 ----------
 export async function getShopItems() {
-  let items = []
+  const items = []
+  const seenCursors = new Set()
   let cursor = ''
-  for (let guard = 0; guard < 30; guard++) {
+  for (let page = 0; page < 30; page++) {
     const d = await get(`/shop/shop/items?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
-    items = items.concat(d.items || [])
-    if (!d.hasMore || !d.nextCursor) break
+    items.push(...(d.items || []))
+    if (!d.hasMore || !d.nextCursor || seenCursors.has(d.nextCursor)) break
     cursor = d.nextCursor
+    seenCursors.add(cursor)
   }
   return items.map(r => ({ id: r.id, itemName: r.item_name, authorName: r.author_name, starCode: r.star_code, likes: r.likes, createdAt: r.created_at, status: r.status }))
 }
