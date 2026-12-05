@@ -133,50 +133,42 @@ export class PlanetPlugin extends plugin {
         return out;
     }
     async tradeReply(msg) { return this.reply('使用星空码访问星球即可\n' + msg); }
-    async replyGroupedPages(title, groups, opts = {}) {
-        const PER = opts.page || 100;
-        const cols = opts.cols || 6;
-        const total = (groups || []).reduce((a, g) => a + (g.items || []).length, 0);
+    async replyGroupedPages(title, groups, opts) {
+        const pageSize = 100;
+        const total = groups.reduce((sum, group) => sum + group.items.length, 0);
         if (!total) {
-            await this.reply(`【${title}】暂无数据`);
+            await this.reply(`【${title}】暂无含有效星空码的商品`);
             return true;
         }
-        const pages = [];
-        let cur = [], cnt = 0;
-        for (const g of groups) {
-            const gl = (g.items || []).length;
-            if (cnt > 0 && cnt + gl > PER) {
-                pages.push(cur);
-                cur = [];
-                cnt = 0;
+        const pages = [[]];
+        let count = 0;
+        for (const { label, items } of groups) {
+            for (let offset = 0; offset < items.length;) {
+                if (count === pageSize || (count > 0 && offset === 0 && count + items.length > pageSize)) {
+                    pages.push([]);
+                    count = 0;
+                }
+                const chunk = items.slice(offset, offset + pageSize - count);
+                pages[pages.length - 1].push({ label, items: chunk });
+                count += chunk.length;
+                offset += chunk.length;
             }
-            cur.push(g);
-            cnt += gl;
         }
-        if (cur.length)
-            pages.push(cur);
-        const pageNo = Math.min(Math.max(1, Number(opts.pageNo) || 1), pages.length);
-        const pg = pages[pageNo - 1];
-        const hint = pages.length > 1 ? `翻页指令：p${opts.cmd || ''} <页码>（第 ${pageNo}/${pages.length} 页，共 ${total} 件）` : '';
-        const img = await this.render('datalist/index.html', {
-            enTitle: opts.enTitle || 'PLANET LIST', title,
-            subtitle: pages.length > 1 ? `第 ${pageNo}/${pages.length} 页 · 共 ${total} 件` : `共 ${total} 件`,
-            cols, banner: opts.banner, compact: true,
-            groups: pg.map((g) => ({ label: g.label, count: `${(g.items || []).length}件`, items: g.items })),
-            foot: hint,
-        }, { retType: 'base64' });
-        if (!img) {
-            await this.reply(`【${title}】共 ${total} 件`);
-            return true;
-        }
-        const pb = new PlanetButtons(this.e);
-        const rows = [];
+        const pageNo = Math.min(Math.max(1, opts.pageNo || 1), pages.length);
+        const command = (page) => `${opts.cmd} ${page}${opts.keyword ? ` ${opts.keyword}` : ''}`;
+        const hint = pages.length > 1 ? `翻页指令：p${command('<页码>')}` : '';
+        const subtitle = pages.length > 1 ? `第 ${pageNo}/${pages.length} 页 · 共 ${total} 件` : `共 ${total} 件`;
+        const pageGroups = pages[pageNo - 1];
+        const buttons = new PlanetButtons(this.e);
+        const actions = [];
         if (pageNo > 1)
-            rows.push([pb.button('上一页', `${opts.cmd || ''} ${pageNo - 1}`.trim())]);
+            actions.push({ text: '上一页', command: command(pageNo - 1) });
         if (pageNo < pages.length)
-            rows.push([pb.button('下一页', `${opts.cmd || ''} ${pageNo + 1}`.trim())]);
-        await this.reply(appendButtons(img, pb.make(rows)));
-        return true;
+            actions.push({ text: '下一页', command: command(pageNo + 1) });
+        return this.replyRender('datalist/index.html', {
+            enTitle: opts.enTitle, title, subtitle, cols: 6, banner: { kind: 'brand' }, compact: true,
+            groups: pageGroups.map(g => ({ ...g, count: `${g.items.length}件` })), foot: hint,
+        }, [`【${title}】${subtitle}`, ...pageGroups.map(g => `${g.label}\n${g.items.map(i => `· ${i.name}`).join('\n')}`), hint].filter(Boolean).join('\n'), buttons.quickActions(actions));
     }
     async replyTextForward(title, entries, tip, showCount = true) {
         const e = this.e;
