@@ -15,7 +15,7 @@ registerHelpModule({
   priority: 30,
   items: [
     { title: '格连商店', desc: '默认按星空码分组出图（去重），支持按商品名筛选和翻页', commands: ['商店', '商店 <商品名>', '商店 <页码> [商品名]'] },
-    { title: '商店详细', desc: '查看未去重的完整商品数据', commands: ['商店 详细'] },
+    { title: '商店详细', desc: '查看未去重的完整商品数据（图片，可分页）', commands: ['商店 详细', '商店 详细 <页码>'] },
     { title: '发布商品', desc: '把商品发布到星光小站，可一次发多个（商品名用空格分隔，需绑定账号）', commands: ['商店 发布 <商品名1> <商品名2> …'] },
     { title: '特色花卉种子', desc: '查看/筛选星光小站特色花卉种子数据', commands: ['花卉种子', '花卉种子 <花卉名>'] },
   ],
@@ -28,7 +28,7 @@ export class Shop extends PlanetPlugin {
       priority: _.get(settings.getConfig('priority'), 'shop', 70),
       rule: [
         { reg: `${rulePrefix}\\s*商店\\s*发布\\s+(.+)$`, fnc: 'publish' },
-        { reg: `${rulePrefix}\\s*商店\\s*详细$`, fnc: 'detailed' },
+        { reg: `${rulePrefix}\\s*商店\\s*详细(?:\\s*(\\d+))?$`, fnc: 'detailed' },
         { reg: `${rulePrefix}\\s*花卉种子(?:\\s+(.+))?$`, fnc: 'flowerSeeds' },
         { reg: `${rulePrefix}\\s*商店(?:\\s+(.+))?$`, fnc: 'listShop' },
       ],
@@ -107,25 +107,30 @@ export class Shop extends PlanetPlugin {
   }
 
   async detailed() {
+    const raw = this.parseMsgPrefix()
+    const m = /^商店\s*详细(?:\s*(\d+))?$/.exec(raw)
+    const pageNo = m && m[1] ? Number(m[1]) : 1
     let items = []
     try { items = await getShopItems() } catch (e) { await this.tradeReply(`读取格连商店失败：${e?.message || e}`); return true }
     if (!items.length) { await this.tradeReply('格连商店暂无已发布商品。'); return true }
-    const byStar = new Map<string, string[]>()
-    const uidGroups = new Map<string, string[]>()
+    const byLabel = new Map<string, { name: string; img: string | null; createdAt: string }[]>()
     for (const it of items) {
       const name = String(it.itemName || '').trim(); if (!name) continue
       const star = String(it.starCode || '')
-      if (/^[A-Za-z0-9]{4,20}$/.test(star)) {
-        if (!byStar.has(star)) byStar.set(star, []); byStar.get(star)!.push(name)
-      } else {
-        const k = it.authorUid ? `UID ${it.authorUid}` : '未提供有效星空码'
-        if (!uidGroups.has(k)) uidGroups.set(k, []); uidGroups.get(k)!.push(name)
-      }
+      const validStar = /^[A-Za-z0-9]{4,20}$/.test(star)
+      const label = validStar ? `星空码 ${star}` : (it as any).authorUid ? `UID ${(it as any).authorUid}` : '未提供有效星空码'
+      if (!byLabel.has(label)) byLabel.set(label, [])
+      byLabel.get(label)!.push({ name, img: resolveImg(name), createdAt: String((it as any).createdAt || '') })
     }
-    const entries = []
-    for (const k of [...byStar.keys()].sort()) { const arr = byStar.get(k)!; entries.push({ nick: '星光小站', text: `星空码 ${k}（${arr.length}件）\n` + arr.map(n => `· ${n}`).join('\n') }) }
-    for (const [k, arr] of uidGroups) entries.push({ nick: '星光小站', text: `${k}（${arr.length}件）\n` + arr.map(n => `· ${n}`).join('\n') })
-    return this.replyTextForward('格连商店 · 详细（未去重）', entries, '使用星空码访问星球即可', false)
+    const ranked = [...byLabel.entries()].map(([label, arr]) => {
+      arr.sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''))
+      return { label, arr, firstAt: arr[0]?.createdAt || '' }
+    }).sort((a, b) => (a.firstAt || '').localeCompare(b.firstAt || '') || a.label.localeCompare(b.label))
+    const groups = ranked.map(g => ({ label: g.label, items: g.arr.map(x => ({ name: x.name, img: x.img })) }))
+    return this.replyShopBoard('格连商店 · 详细（未去重）', groups, {
+      pageNo, cmd: '商店 详细', enTitle: 'GLENN SHOP', deduped: false,
+      noteText: '商品数据：未去重（含重复商品）', detailHint: '指令：p商店 查看去重图',
+    })
   }
 
   async flowerSeeds() {
