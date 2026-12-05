@@ -179,6 +179,9 @@ export class PlanetPlugin extends plugin {
             actions.push({ text: '上一页', command: command(pageNo - 1) });
         if (pageNo < pages.length)
             actions.push({ text: '下一页', command: command(pageNo + 1) });
+        if (opts.extraActions)
+            for (const a of opts.extraActions)
+                actions.push(a);
         return this.replyRender('datalist/index.html', {
             enTitle: opts.enTitle, title, subtitle, cols: 6, banner: { kind: 'brand' }, compact: true,
             groups: pageGroups.map(g => ({ ...g, count: `${g.items.length}件` })), foot: hint,
@@ -212,6 +215,9 @@ export class PlanetPlugin extends plugin {
             actions.push({ text: '上一页', command: command(pageNo - 1) });
         if (pageNo < pages.length)
             actions.push({ text: '下一页', command: command(pageNo + 1) });
+        if (opts.extraActions)
+            for (const a of opts.extraActions)
+                actions.push(a);
         const noteText = opts.noteText || (opts.deduped ? '商品数据：已去重（同名商品仅显示一次）' : '商品数据：未去重（含重复商品）');
         const fallback = [`【${title}】${subtitle}`, noteText, ...pageGroups.map(g => `${g.label}\n${g.items.map(i => `· ${i.name}`).join('\n')}`), opts.detailHint || '', pageHint].filter(Boolean).join('\n');
         return this.replyRender('shopboard/index.html', {
