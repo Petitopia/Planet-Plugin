@@ -412,3 +412,65 @@ test('MysHygApi exchangeCdkey handles success and throws MysError on -2017', asy
     err => err instanceof MysError && err.code === -2017 && err.result?.message === '兑换码已被使用'
   )
 })
+
+
+test('MysHygApi falls back HYG → ZZZ → genshin and caches complete device pairs', async t => {
+  const hyg = 'HYG:DEVICE_FP:123456'
+  const zzz = 'ZZZ:DEVICE_FP:123456'
+  const genshin = 'genshin:device_fp:123456'
+  const bind = JSON.stringify({ deviceModel: 'MockPhone', androidVersion: '14', deviceFingerprint: 'Mock/Phone/Phone/Build' })
+  const rows = new Map([
+    [`${zzz}:BIND`, 'invalid-json'],
+    [`${zzz}:FP`, 'zzz-fp'],
+    [`${genshin}:bind`, bind],
+    [`${genshin}:fp`, 'genshin-fp'],
+    [`${genshin}:id`, 'genshin-id'],
+  ])
+  const reads = []
+  const writes = []
+  const previousRedis = globalThis.redis
+  t.after(() => { globalThis.redis = previousRedis })
+  const set = (key, value, options) => {
+    rows.set(key, value)
+    writes.push([key, options.EX])
+  }
+  globalThis.redis = {
+    get: async key => { reads.push(key); return rows.get(key) ?? null },
+    ttl: async key => key === `${genshin}:fp` ? 25 : -1,
+    set,
+    multi: () => {
+      const queue = []
+      const tx = { set: (...args) => { queue.push(args); return tx }, exec: async () => queue.forEach(args => set(...args)) }
+      return tx
+    },
+  }
+  let headers
+  const api = new MysHygApi('1000001', 'ltuid_v2=123456', {
+    fetcher: async (_url, options) => {
+      headers = options.headers
+      return { retcode: 0 }
+    },
+  })
+  await api.getData('hygUser')
+  assert.equal(headers['x-rpc-device_fp'], 'genshin-fp')
+  assert.equal(headers['x-rpc-device_id'], 'genshin-id')
+  assert.equal(headers['x-rpc-device_model'], 'MockPhone')
+  assert.deepEqual(writes, [[`${hyg}:BIND`, 86400], [`${hyg}:FP`, 25], [`${hyg}:ID`, 25]])
+
+  rows.set(`${zzz}:ID`, 'zzz-id')
+  reads.length = 0
+  writes.length = 0
+  await api.getData('hygUser')
+  assert.equal(headers['x-rpc-device_fp'], 'genshin-fp')
+  assert.deepEqual(reads, [`${hyg}:BIND`, `${hyg}:FP`, `${hyg}:ID`])
+  assert.deepEqual(writes, [])
+
+  rows.delete(`${hyg}:FP`)
+  rows.delete(`${hyg}:ID`)
+  reads.length = 0
+  await api.getData('hygUser')
+  assert.equal(headers['x-rpc-device_fp'], 'zzz-fp')
+  assert.equal(headers['x-rpc-device_id'], 'zzz-id')
+  assert.ok(reads.every(key => !key.startsWith(genshin)))
+  assert.deepEqual(writes, [[`${hyg}:FP`, 86400], [`${hyg}:ID`, 86400]])
+})
