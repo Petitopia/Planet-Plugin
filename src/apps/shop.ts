@@ -75,23 +75,34 @@ export class Shop extends PlanetPlugin {
     } catch (e) { await this.tradeReply(`读取格连商店失败：${e?.message || e}`); return true }
     if (!items.length) { await this.tradeReply(kw ? `格连商店暂无「${kw}」相关商品。` : '格连商店暂无已发布商品。'); return true }
 
-    const seen = new Set<string>()
-    const byStar = new Map<string, { name: string; img: string | null }[]>()
+    // 去重优先级：商品数多的星空码为基准（完整保留），其余星空码只补“独有商品”；
+    // 数量相同则先入库（最早 created_at）的优先。
+    const byLabel = new Map<string, { name: string; createdAt: string; img: string | null }[]>()
     for (const item of items) {
       const name = String(item.itemName || '').trim()
       const star = String(item.starCode || '')
       const validStar = /^[A-Za-z0-9]{4,20}$/.test(star)
-      if (!name || seen.has(name) || (!kw && !validStar)) continue
+      if (!name || (!kw && !validStar)) continue
       const label = validStar ? `星空码 ${star}` : item.authorUid ? `UID ${item.authorUid}` : '未提供有效星空码'
-      seen.add(name)
-      const group = byStar.get(label) || []
-      group.push({ name, img: resolveImg(name) })
-      byStar.set(label, group)
+      const group = byLabel.get(label) || []
+      group.push({ name, createdAt: String((item as any).createdAt || ''), img: resolveImg(name) })
+      byLabel.set(label, group)
     }
-    const groups = [...byStar.keys()].sort().map(label => ({
-      label,
-      items: byStar.get(label)!.sort((a, b) => a.name.localeCompare(b.name, 'zh')),
-    }))
+    const ranked = [...byLabel.entries()].map(([label, arr]) => {
+      arr.sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''))
+      return { label, arr, count: arr.length, firstAt: arr[0]?.createdAt || '' }
+    }).sort((a, b) => (a.firstAt || '').localeCompare(b.firstAt || '') || b.count - a.count || a.label.localeCompare(b.label))
+    const seen = new Set<string>()
+    const groups: { label: string; items: { name: string; img: string | null }[] }[] = []
+    for (const g of ranked) {
+      const kept: { name: string; img: string | null }[] = []
+      for (const it of g.arr) {
+        if (seen.has(it.name)) continue
+        seen.add(it.name)
+        kept.push({ name: it.name, img: it.img })
+      }
+      if (kept.length) groups.push({ label: g.label, items: kept })
+    }
     return this.replyShopBoard(title, groups, { pageNo: Number(page?.[1] || 1), cmd: '商店', enTitle: 'GLENN SHOP', keyword: kw, deduped: true, detailHint: '指令：p商店 详细 查看未去重完整数据' })
   }
 
