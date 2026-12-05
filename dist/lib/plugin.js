@@ -184,6 +184,43 @@ export class PlanetPlugin extends plugin {
             groups: pageGroups.map(g => ({ ...g, count: `${g.items.length}件` })), foot: hint,
         }, [`【${title}】${subtitle}`, ...pageGroups.map(g => `${g.label}\n${g.items.map(i => `· ${i.name}`).join('\n')}`), hint].filter(Boolean).join('\n'), buttons.quickActions(actions));
     }
+    async replyShopBoard(title, groups, opts) {
+        const pageSize = 100;
+        const total = groups.reduce((sum, g) => sum + g.items.length, 0);
+        if (!total) {
+            await this.reply(`【${title}】暂无商品`);
+            return true;
+        }
+        const pages = [[]];
+        let count = 0;
+        for (const g of groups) {
+            if (count > 0 && count + g.items.length > pageSize) {
+                pages.push([]);
+                count = 0;
+            }
+            pages[pages.length - 1].push(g);
+            count += g.items.length;
+        }
+        const pageNo = Math.min(Math.max(1, opts.pageNo || 1), pages.length);
+        const command = (pg) => `${opts.cmd} ${pg}${opts.keyword ? ` ${opts.keyword}` : ''}`;
+        const pageHint = pages.length > 1 ? `翻页指令：p${command('<页码>')}（第 ${pageNo}/${pages.length} 页）` : '';
+        const subtitle = pages.length > 1 ? `第 ${pageNo}/${pages.length} 页 · 共 ${total} 件` : `共 ${total} 件`;
+        const clsOf = (n) => (n <= 4 ? ['w1', 'c2'] : n <= 8 ? ['w2', 'c4'] : ['w4', 'c6']);
+        const pageGroups = pages[pageNo - 1].map(g => { const [cls, ic] = clsOf(g.items.length); return { label: g.label, count: `${g.items.length}件`, items: g.items, cls, ic }; });
+        const buttons = new PlanetButtons(this.e);
+        const actions = [];
+        if (pageNo > 1)
+            actions.push({ text: '上一页', command: command(pageNo - 1) });
+        if (pageNo < pages.length)
+            actions.push({ text: '下一页', command: command(pageNo + 1) });
+        const noteText = opts.noteText || (opts.deduped ? '商品数据：已去重（同名商品仅显示一次）' : '商品数据：未去重（含重复商品）');
+        const fallback = [`【${title}】${subtitle}`, noteText, ...pageGroups.map(g => `${g.label}\n${g.items.map(i => `· ${i.name}`).join('\n')}`), opts.detailHint || '', pageHint].filter(Boolean).join('\n');
+        return this.replyRender('shopboard/index.html', {
+            enTitle: opts.enTitle || 'GLENN SHOP', title, subtitle, deduped: !!opts.deduped,
+            noteText, groups: pageGroups, detailHint: opts.detailHint || '', pageHint,
+            banner: { kind: 'brand' },
+        }, fallback, buttons.quickActions(actions));
+    }
     async replyTextForward(title, entries, tip, showCount = true) {
         const e = this.e;
         const uid = String(e?.user_id || '');

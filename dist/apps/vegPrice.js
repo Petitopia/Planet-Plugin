@@ -13,7 +13,7 @@ registerHelpModule({
     priority: 30,
     items: [
         { title: '今日菜价', desc: '查看/筛选星光小站今日菜价', commands: ['菜价', '菜价 <农作物>'] },
-        { title: '发布菜价', desc: '按站点作物顺序发布三档菜价（需绑定账号）', commands: ['菜价 发布 <价1> <价2> <价3>'] },
+        { title: '发布菜价', desc: '按菜价板作物顺序发布三档菜价（需绑定账号）', commands: ['菜价 发布 <价1> <价2> <价3>'] },
     ],
 });
 export class VegPrice extends PlanetPlugin {
@@ -89,7 +89,7 @@ export class VegPrice extends PlanetPlugin {
         }
         const title = kw ? `菜价 · ${kw}` : '今日菜价';
         if (imageMode) {
-            const rows = tickets.map(t => ({
+            const rows = [...tickets].sort((a, b) => (Number(b.price) || -1) - (Number(a.price) || -1)).map(t => ({
                 name: t.cropName ? `${t.cropName} · ${t.price ?? '-'}` : (t.title || '菜价'),
                 meta: [t.starCode ? `星空码 ${t.starCode}` : '', t.authorName || ''].filter(Boolean).join(' · '),
                 img: resolveImg(t.cropName || t.title),

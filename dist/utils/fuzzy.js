@@ -44,54 +44,40 @@ function levenshtein(a, b) {
 export function fuzzySearch(items, rawQuery, limit = 10) {
     const q = (rawQuery || '').trim().toLowerCase();
     const canonical = resolveAlias(rawQuery).toLowerCase();
-    if (!q) {
+    if (!q)
         return { exact: [], fuzzy: items.slice(0, limit), topSuggestions: [] };
-    }
     const exact = [];
     const scored = [];
     for (const item of items) {
         const nameLower = item.name.toLowerCase();
-        const aliasesLower = (item.aliases || []).map(a => a.toLowerCase());
-        if (nameLower === q ||
-            nameLower === canonical ||
-            aliasesLower.includes(q) ||
-            aliasesLower.includes(canonical)) {
+        if (nameLower === q || nameLower === canonical) {
             exact.push(item);
             continue;
         }
         let bestScore = -1;
-        if (nameLower.includes(q) || nameLower.includes(canonical)) {
-            bestScore = nameLower.startsWith(q) || nameLower.startsWith(canonical) ? 90 : 75;
-        }
-        else if (aliasesLower.some(a => a.includes(q) || a.includes(canonical))) {
-            bestScore = 70;
-        }
-        else {
+        if (nameLower.startsWith(q) || nameLower.startsWith(canonical))
+            bestScore = 90;
+        else if (nameLower.includes(q) || nameLower.includes(canonical))
+            bestScore = 75;
+        else if (q.length >= 2) {
             const dist = Math.min(levenshtein(q, nameLower), levenshtein(canonical, nameLower));
             const maxLen = Math.max(q.length, nameLower.length, 1);
-            const sim = Math.round((1 - dist / maxLen) * 60);
-            if (sim >= 20 || dist <= 2) {
-                bestScore = Math.max(sim, 15);
-            }
+            const sim = Math.round((1 - dist / maxLen) * 100);
+            if (dist <= 1 && sim >= 60 && nameLower[0] === (q[0] || ''))
+                bestScore = 50;
         }
-        if (bestScore > 0) {
+        if (bestScore > 0)
             scored.push({ item, score: bestScore });
-        }
     }
     scored.sort((a, b) => b.score - a.score);
-    const fuzzy = scored.slice(0, limit).map(s => s.item);
-    if (exact.length === 0 && fuzzy.length === 0) {
-        const fallback = items
-            .map(item => ({
-            item,
-            dist: levenshtein(canonical, item.name.toLowerCase()),
-        }))
-            .sort((a, b) => a.dist - b.dist)
-            .slice(0, 3)
-            .map(x => x.item);
-        return { exact: [], fuzzy: [], topSuggestions: fallback };
+    const fuzzy = scored.slice(0, limit).map(x => x.item);
+    const topSuggestions = [];
+    for (const x of [...exact, ...fuzzy]) {
+        if (!topSuggestions.includes(x))
+            topSuggestions.push(x);
+        if (topSuggestions.length >= 3)
+            break;
     }
-    const topSuggestions = (fuzzy.length > 0 ? fuzzy : items).slice(0, 3);
     return { exact, fuzzy, topSuggestions };
 }
 export function fuzzyFilter(items, rawQuery, getName, limit = 30) {
@@ -102,7 +88,8 @@ export function fuzzyFilter(items, rawQuery, getName, limit = 30) {
     const r = fuzzySearch(mapped, q, limit);
     const out = [];
     const seen = new Set();
-    for (const x of [...r.exact, ...r.fuzzy, ...r.topSuggestions]) {
+    const src = r.exact.length ? r.exact : r.fuzzy;
+    for (const x of src) {
         if (!seen.has(x.__it)) {
             seen.add(x.__it);
             out.push(x.__it);
