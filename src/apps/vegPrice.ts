@@ -58,7 +58,9 @@ export class VegPrice extends PlanetPlugin {
     const raw = this.parseMsgPrefix()
     const m = /^(?:今日)?菜价(?:\s+(.+))?$/.exec(raw)
     let kw = (m?.[1] || '').trim()
-    const imageMode = kw === '图片'
+    const pm = /^图片(?:\s*(\d+))?$/.exec(kw)
+    const imageMode = !!pm
+    const pageNo = pm && pm[1] ? Number(pm[1]) : 1
     if (imageMode) kw = ''
     let tickets = []
     try { tickets = await getVegTickets() } catch (e) { await this.tradeReply(`读取菜价失败：${e?.message || e}`); return true }
@@ -73,7 +75,7 @@ export class VegPrice extends PlanetPlugin {
         meta: [t.starCode ? `星空码 ${t.starCode}` : '', t.authorName || ''].filter(Boolean).join(' · '),
         img: resolveImg(t.cropName || t.title),
       }))
-      return this.replyPaged(title, rows, { cols: 3, banner: { kind: 'brand' }, enTitle: 'VEG PRICE' })
+      return this.replyPaged(title, rows, { cols: 3, page: 100, pageNo, firstOnly: true, cmd: '菜价 图片', banner: { kind: 'brand' }, enTitle: 'VEG PRICE' })
     }
     const cropMap: any = {}
     for (const t of tickets) {
