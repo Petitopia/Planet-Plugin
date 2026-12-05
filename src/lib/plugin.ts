@@ -240,8 +240,17 @@ export class PlanetPlugin extends plugin {
     const command = (pg: number | string) => `${opts.cmd} ${pg}${opts.keyword ? ` ${opts.keyword}` : ''}`
     const pageHint = pages.length > 1 ? `翻页指令：p${command('<页码>')}（第 ${pageNo}/${pages.length} 页）` : ''
     const subtitle = pages.length > 1 ? `第 ${pageNo}/${pages.length} 页 · 共 ${total} 件` : `共 ${total} 件`
-    const clsOf = (n: number) => (n <= 4 ? ['w1', 'c2'] : n <= 8 ? ['w2', 'c4'] : ['w4', 'c6'])
-    const pageGroups = pages[pageNo - 1].map(g => { const [cls, ic] = clsOf(g.items.length); return { label: g.label, count: `${g.items.length}件`, items: g.items, cls, ic } })
+    const icOf = (n: number) => (n <= 4 ? 'c2' : 'c3')
+    const rowH = (n: number) => 42 + Math.ceil(n / (n <= 4 ? 2 : 3)) * 78
+    const baseGroups = pages[pageNo - 1].map(g => ({ label: g.label, count: `${g.items.length}件`, items: g.items, ic: icOf(g.items.length), _h: rowH(g.items.length) }))
+    const COLS = 4
+    const columns: any[][] = Array.from({ length: COLS }, () => [])
+    const heights = new Array(COLS).fill(0)
+    for (const g of [...baseGroups].sort((a, b) => b._h - a._h || a.label.localeCompare(b.label))) {
+      let mi = 0; for (let i = 1; i < COLS; i++) if (heights[i] < heights[mi]) mi = i
+      columns[mi].push(g); heights[mi] += g._h
+    }
+    const pageGroups = baseGroups
     const buttons = new PlanetButtons(this.e)
     const actions: any[] = []
     if (pageNo > 1) actions.push({ text: '上一页', command: command(pageNo - 1) })
@@ -250,7 +259,7 @@ export class PlanetPlugin extends plugin {
     const fallback = [`【${title}】${subtitle}`, noteText, ...pageGroups.map(g => `${g.label}\n${g.items.map(i => `· ${i.name}`).join('\n')}`), opts.detailHint || '', pageHint].filter(Boolean).join('\n')
     return this.replyRender('shopboard/index.html', {
       enTitle: opts.enTitle || 'GLENN SHOP', title, subtitle, deduped: !!opts.deduped,
-      noteText, groups: pageGroups, detailHint: opts.detailHint || '', pageHint,
+      noteText, columns, detailHint: opts.detailHint || '', pageHint,
       banner: { kind: 'brand' },
     }, fallback, buttons.quickActions(actions))
   }
