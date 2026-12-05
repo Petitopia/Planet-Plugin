@@ -93,7 +93,7 @@ export class Team extends PlanetPlugin {
         const no = Number(m?.[1]);
         if (!no)
             return true;
-        const bind = await this.requireBind();
+        const bind = await this.requireBind({ requireStarCode: false });
         if (!bind)
             return true;
         if (!this.lastList.length) {

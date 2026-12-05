@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import _ from 'lodash';
 import settings from '../settings.js';
-import { BBS_API, HYG_BBS_FORUM_OFFICIAL, HYG_BBS_GIDS, HYG_GAME_BIZ_CN, HYG_GAME_BIZ_OS, HYG_SDK_OS_URL, HYG_SDK_URL, HYG_SERVER_CN, HYG_SIGN_ACT_ID, HYG_SIGN_GAME, NEW_URL, OLD_URL, OS_ACCOUNT_API, OS_HOST, OS_PUBLIC_DATA_API, OS_RECORD_HOST, PUBLIC_DATA_API, } from './api.js';
+import { BBS_API, HYG_BBS_FORUM_OFFICIAL, HYG_BBS_GIDS, HYG_GAME_BIZ_CN, HYG_GAME_BIZ_OS, HYG_LUNA_HOME_API, HYG_LUNA_INFO_API, HYG_LUNA_OS_API, HYG_LUNA_SIGN_API, HYG_SDK_OS_URL, HYG_SDK_URL, HYG_SERVER_CN, HYG_SIGN_ACT_ID, HYG_SIGN_ACT_ID_OS, HYG_SIGN_GAME, NEW_URL, OLD_URL, OS_ACCOUNT_API, OS_HOST, OS_PUBLIC_DATA_API, OS_RECORD_HOST, PUBLIC_DATA_API, } from './api.js';
 function generateSeed(length = 19) {
     const chars = '0123456789abcdef';
     let out = '';
@@ -114,37 +114,39 @@ export default class HygApiTool {
                 query: `uid=${this.uid}&region=${this.server}`,
                 reserved: true,
             },
-            hygSignHome: {
-                url: `${this.host}event/luna/home`,
-                query: `lang=zh-cn&act_id=${HYG_SIGN_ACT_ID}`,
-                noDs: true,
-                headers: {
-                    'x-rpc-signgame': HYG_SIGN_GAME,
-                },
-            },
-            hygSignInfo: {
-                url: `${this.host}event/luna/info`,
-                query: `lang=zh-cn&act_id=${HYG_SIGN_ACT_ID}&region=${this.server}&uid=${this.uid}`,
-                headers: {
-                    'x-rpc-signgame': HYG_SIGN_GAME,
-                },
-            },
-            hygSign: {
-                url: `${this.host}event/luna/sign`,
-                body: {
-                    act_id: HYG_SIGN_ACT_ID,
-                    region: this.server,
-                    uid: this.uid,
-                    lang: 'zh-cn',
-                },
-                headers: {
-                    'x-rpc-signgame': HYG_SIGN_GAME,
-                },
-            },
+            ...this.getSignEndpoints(),
         };
     }
     isCnServer() {
         return [HYG_SERVER_CN].includes(this.server);
+    }
+    getSignEndpoints(actId) {
+        const isCn = this.isCnServer();
+        const activity = actId ?? (isCn ? HYG_SIGN_ACT_ID : HYG_SIGN_ACT_ID_OS);
+        const query = `lang=zh-cn&act_id=${activity}`;
+        const headers = { 'x-rpc-signgame': HYG_SIGN_GAME };
+        return {
+            hygSignHome: {
+                url: isCn ? HYG_LUNA_HOME_API : `${HYG_LUNA_OS_API}/home`,
+                query,
+                noDs: true,
+                headers,
+            },
+            hygSignInfo: {
+                url: isCn ? HYG_LUNA_INFO_API : `${HYG_LUNA_OS_API}/info`,
+                query: isCn ? `${query}&region=${this.server}&uid=${this.uid}` : query,
+                headers,
+            },
+            hygSign: {
+                url: isCn ? HYG_LUNA_SIGN_API : `${HYG_LUNA_OS_API}/sign`,
+                body: {
+                    act_id: activity,
+                    ...(isCn ? { region: this.server, uid: this.uid } : {}),
+                    lang: 'zh-cn',
+                },
+                headers,
+            },
+        };
     }
     getUrlMap(data = {}) {
         const deviceCfg = settings.getConfig('device');
@@ -377,6 +379,7 @@ export default class HygApiTool {
                 noDs: true,
             },
             ...this.hygUrlMap,
+            ...(data.actId === undefined ? {} : this.getSignEndpoints(data.actId)),
         };
         const mergedOverrides = {
             ...this.endpointOverrides,

@@ -6,6 +6,7 @@ import settings from '../lib/settings.js';
 import { clearMysBind, getActive, getMysBind, loadStore, saveStore, setMysBind } from '../lib/accountStore.js';
 import MysHygApi from '../lib/mysapi.js';
 import { HYG_GAME_ID, HYG_SIGN_ACT_ID } from '../lib/mysapi/api.js';
+import { HYG_GAME_KEY, loadNoteUser, readSelectedHygRole } from '../lib/sharedRole.js';
 registerHelpModule({
     id: 'mys',
     title: '米游社查询',
@@ -38,7 +39,19 @@ export function createMysApi(uid, cookie = '', option = {}) {
 function createApi(uid, cookie = '', option = {}) {
     return createMysApi(uid, cookie, option);
 }
-async function resolveSharedMysCks(e, targetQq) {
+function fromMysUser(mys) {
+    if (!mys?.ck)
+        return null;
+    return {
+        cookie: String(mys.ck),
+        mysUid: String(mys.ltuid || MysHygApi.getLtuid(mys.ck) || ''),
+        ...((mys.device || mys.device_id) ? { device: String(mys.device || mys.device_id) } : {}),
+    };
+}
+function getRoles(res) {
+    return Array.isArray(res?.data?.list) ? res.data.list.filter((role) => role?.game_uid) : [];
+}
+async function resolveSharedMysAccounts(e, targetQq) {
     const selfQq = String(e?.user_id || '');
     const out = [];
     const seen = new Set();
@@ -51,32 +64,31 @@ async function resolveSharedMysCks(e, targetQq) {
         seen.add(key);
         out.push(item);
     };
-    const collectFromMysUsers = (mysUsers) => {
-        if (!mysUsers || typeof mysUsers !== 'object')
+    let selected = null;
+    const collectFromNoteUser = (noteUser) => {
+        const mysUsers = noteUser?.mysUsers || {};
+        for (const mys of Object.values(mysUsers))
+            pushCk(fromMysUser(mys));
+        if (!noteUser || selected)
             return;
-        for (const mys of Object.values(mysUsers)) {
-            if (mys?.ck) {
-                pushCk({
-                    cookie: String(mys.ck),
-                    mysUid: String(mys.ltuid || MysHygApi.getLtuid(mys.ck) || ''),
-                    ...(mys.device ? { device: String(mys.device) } : {}),
-                });
-            }
-        }
+        const role = readSelectedHygRole(noteUser);
+        if (!role)
+            return;
+        const { uid, data } = role;
+        const ownsUid = (mys) => {
+            const uids = mys?.getUids?.(HYG_GAME_KEY) || mys?.uids?.[HYG_GAME_KEY];
+            return Array.isArray(uids) && uids.some(id => String(id) === uid);
+        };
+        const owner = (data?.ltuid && (mysUsers[data.ltuid] || Object.values(mysUsers).find((mys) => String(mys?.ltuid) === String(data.ltuid))))
+            || Object.values(mysUsers).find(ownsUid);
+        const ck = fromMysUser(owner);
+        if (ck)
+            selected = { ...ck, uid, region: data?.region || data?.server, gameName: data?.nickname };
     };
-    if (targetQq === selfQq) {
-        collectFromMysUsers(e?.user?.mysUsers);
-    }
-    try {
-        const mod = await import('../../../genshin/model/mys/NoteUser.js');
-        const NoteUser = mod?.default;
-        if (NoteUser?.create) {
-            const noteUser = await NoteUser.create(targetQq);
-            collectFromMysUsers(noteUser?.mysUsers);
-        }
-    }
-    catch {
-    }
+    if (targetQq === selfQq)
+        collectFromNoteUser(e?.user);
+    if (!selected)
+        collectFromNoteUser(await loadNoteUser(targetQq));
     if (!out.length) {
         try {
             const mod = await import('../../../genshin/model/user.js');
@@ -100,64 +112,37 @@ async function resolveSharedMysCks(e, targetQq) {
         catch {
         }
     }
-    const localBind = getMysBind(targetQq);
-    if (localBind?.cookie) {
-        pushCk({
-            cookie: localBind.cookie,
-            mysUid: localBind.mysUid || MysHygApi.getLtuid(localBind.cookie),
-        });
-    }
-    return out;
-}
-export async function resolveSharedMysCk(e, targetQq) {
-    const list = await resolveSharedMysCks(e, targetQq);
-    return list[0] || null;
+    return { selected, sharedCks: out };
 }
 export async function resolveHygUserContext(e, qq) {
-    const shared = await resolveSharedMysCk(e, qq);
-    const cookie = shared?.cookie || '';
-    if (!cookie) {
-        return {
-            ok: false,
-            reason: '未检测到米游社 Cookie。请先通过云崽通用绑定（如 #扫码登录 / #绑定cookie），或私聊发送「p绑定ck <Cookie>」。',
-        };
-    }
+    const { selected, sharedCks } = await resolveSharedMysAccounts(e, qq);
     const active = getActive(qq);
-    let uid = active?.uid || '';
-    let gameName = active?.gameName || '';
-    let region = active?.region || '';
-    if (!uid) {
-        try {
-            const rolesRes = await createMysApi('0', cookie, shared?.device ? { device: shared.device } : {}).getUserGameRoles(true);
-            const list = Array.isArray(rolesRes?.data?.list) ? rolesRes.data.list : [];
-            const chosen = list.find((r) => r?.is_chosen) || list[0];
-            if (chosen?.game_uid) {
-                uid = String(chosen.game_uid);
-                gameName = String(chosen.nickname || '');
-                region = String(chosen.region || '');
-            }
-        }
-        catch {
-        }
+    const activeUid = String(active?.uid || '');
+    const makeContext = (ck, uid, region, gameName, role) => {
+        const api = createMysApi(uid, ck.cookie, { device: ck.device, server: region });
+        return { ok: true, ...ck, uid, region: api.server, gameName: gameName || (activeUid === uid ? active?.gameName : '') || '', api, role };
+    };
+    if (selected) {
+        return makeContext(selected, selected.uid, selected.region || (selected.uid === activeUid ? active?.region : undefined), selected.gameName);
     }
-    if (!uid) {
-        return {
-            ok: false,
-            reason: '未检测到已绑定的星布谷地角色 UID，请先发送「p绑定 <游戏名> <UID> <星空码>」或确认米游社已绑定角色。',
-        };
+    const local = getMysBind(qq);
+    const localCk = local?.cookie ? { cookie: local.cookie, mysUid: local.mysUid || MysHygApi.getLtuid(local.cookie) } : null;
+    const candidates = localCk ? [localCk, ...sharedCks.filter(ck => ck.cookie !== localCk.cookie)] : sharedCks;
+    for (const ck of candidates) {
+        const localCandidate = ck === localCk;
+        const probe = createMysApi(activeUid || '0', ck.cookie, { device: ck.device, server: active?.region || (localCandidate ? local?.region : undefined) });
+        const roles = getRoles(await probe.getUserGameRoles(true).catch(() => null));
+        const role = activeUid
+            ? roles.find(r => String(r.game_uid) === activeUid)
+            : roles.find(r => r.is_chosen) || roles[0];
+        if (role)
+            return makeContext(ck, String(role.game_uid), role.region || probe.server, role.nickname, role);
     }
-    const api = createMysApi(uid, cookie, {
-        ...(shared?.device ? { device: shared.device } : {}),
-        ...(region ? { server: region } : {}),
-    });
     return {
-        ok: true,
-        uid,
-        cookie,
-        gameName,
-        region: api.server,
-        ...(shared?.device ? { device: shared.device } : {}),
-        api,
+        ok: false,
+        reason: !candidates.length
+            ? '未检测到米游社 Cookie。请先通过云崽通用绑定（如 #扫码登录 / #绑定cookie），或私聊发送「p绑定ck <Cookie>」。'
+            : '未能确认米游社 Cookie 对应的星布谷地角色。请检查云崽的星布谷地绑定，或私聊重新发送「p绑定ck <Cookie>」。',
     };
 }
 export class MysQuery extends PlanetPlugin {
@@ -280,7 +265,7 @@ export class MysQuery extends PlanetPlugin {
         let cookie = '';
         let device = '';
         let gameUid = '';
-        let isOther = false;
+        let gameRegion = '';
         let hygCard = null;
         let hygRole = null;
         let userInfo = null;
@@ -316,50 +301,36 @@ export class MysQuery extends PlanetPlugin {
             const target = await this.resolveTargetQq();
             if (!target.ok)
                 return true;
-            isOther = target.isOther;
-            const cks = await resolveSharedMysCks(this.e, target.qq);
-            const active = getActive(target.qq);
-            gameUid = active?.uid || '';
-            if (!cks.length) {
-                await this.reply(isOther
-                    ? `对方（${target.qq}）尚未在云崽绑定米游社 Cookie，可使用「p资料 <米游社UID>」直接查询公开资料。`
-                    : '未检测到米游社 Cookie。请先使用云崽通用绑定（如 #扫码登录 / #绑定cookie），或私聊发送「p绑定ck <Cookie>」，也可直接发送「p资料 <米游社UID/昵称>」查询公开资料。');
+            const ctx = await resolveHygUserContext(this.e, target.qq);
+            if (!ctx.ok) {
+                await this.reply(target.isOther
+                    ? `未能确认对方的星布谷地绑定，可使用「p资料 <米游社UID>」查询公开资料。`
+                    : ctx.reason);
                 return true;
             }
-            for (const candidate of cks) {
-                const candApi = createApi(gameUid || '0', candidate.cookie, candidate.device ? { device: candidate.device } : {});
-                const [cardRes, rolesRes] = await Promise.allSettled([
-                    candApi.getGameRecordCard(candidate.mysUid),
-                    candApi.getUserGameRoles(true),
-                ]);
-                const cardList = cardRes.status === 'fulfilled' && Array.isArray(cardRes.value?.data?.list) ? cardRes.value.data.list : [];
-                const foundCard = cardList.find((c) => Number(c?.game_id) === HYG_GAME_ID) || null;
-                const roleList = rolesRes.status === 'fulfilled' && Array.isArray(rolesRes.value?.data?.list) ? rolesRes.value.data.list : [];
-                const foundRole = roleList.find((r) => r?.is_chosen) || roleList[0] || null;
-                if (!firstErrMsg) {
-                    if (cardRes.status === 'rejected')
-                        firstErrMsg = cardRes.reason?.message || '';
-                    else if (rolesRes.status === 'rejected')
-                        firstErrMsg = rolesRes.reason?.message || '';
-                }
-                if (!cookie) {
-                    cookie = candidate.cookie;
-                    mysUid = candidate.mysUid;
-                    device = candidate.device || '';
-                }
-                if (foundCard || foundRole) {
-                    cookie = candidate.cookie;
-                    mysUid = candidate.mysUid;
-                    device = candidate.device || '';
-                    hygCard = foundCard;
-                    hygRole = foundRole;
-                    if (foundCard)
-                        break;
-                }
+            cookie = ctx.cookie;
+            mysUid = ctx.mysUid;
+            gameUid = ctx.uid;
+            gameRegion = ctx.region;
+            device = ctx.device || '';
+            const [cardRes, rolesRes] = await Promise.allSettled([
+                ctx.api.getGameRecordCard(mysUid),
+                ctx.role ? Promise.resolve(null) : ctx.api.getUserGameRoles(true),
+            ]);
+            hygRole = ctx.role || null;
+            if (cardRes.status === 'fulfilled') {
+                const cards = cardRes.value?.data?.list;
+                hygCard = Array.isArray(cards) ? cards.find(c => Number(c?.game_id) === HYG_GAME_ID && String(c?.game_role_id) === gameUid) : null;
+            }
+            else {
+                firstErrMsg = cardRes.reason?.message || '';
+            }
+            if (!hygRole && rolesRes.status === 'fulfilled') {
+                hygRole = getRoles(rolesRes.value).find(r => String(r.game_uid) === gameUid) || null;
             }
         }
-        const resolvedUid = String(hygRole?.game_uid || hygCard?.game_role_id || gameUid || '');
-        const resolvedRegion = String(hygRole?.region || hygCard?.region || '');
+        const resolvedUid = gameUid;
+        const resolvedRegion = String(hygRole?.region || hygCard?.region || gameRegion);
         let hygIndexData = null;
         let hygBasicData = null;
         if (cookie && resolvedUid) {
@@ -419,7 +390,7 @@ export class MysQuery extends PlanetPlugin {
             : [];
         const displayName = hygBasicData?.nickname || hygRole?.nickname || hygCard?.nickname || userInfo?.nickname || '星布谷地旅人';
         const displayUid = resolvedUid;
-        const displayRegion = hygRole?.region_name || hygCard?.region_name || (hygBasicData?.galaxy_name ? `${hygBasicData.galaxy_name}星系` : '');
+        const displayRegion = hygRole?.region_name || hygCard?.region_name || (resolvedRegion === 'prod_gf_cn' ? '国服' : resolvedRegion);
         const displayLevel = hygRole?.level ?? hygCard?.level ?? hygBasicData?.planet_tree_level ?? null;
         const hasAnyCardData = Boolean(cardStats.length || collectionSummary || categoryStats.length);
         const profileData = {
@@ -469,23 +440,20 @@ export class MysQuery extends PlanetPlugin {
     }
     async signCalendar() {
         const qq = String(this.e.user_id);
-        const shared = await resolveSharedMysCk(this.e, qq);
-        const active = getActive(qq);
-        const cookie = shared?.cookie || '';
-        const uid = active?.uid || '0';
-        const api = createApi(uid, cookie, shared?.device ? { device: shared.device } : {});
+        const ctx = await resolveHygUserContext(this.e, qq);
+        const api = ctx.ok ? ctx.api : createApi('0');
         let homeRes;
         try {
-            homeRes = await api.getSignHome(HYG_SIGN_ACT_ID);
+            homeRes = await api.getSignHome();
         }
         catch (err) {
             await this.reply(`获取星布谷地签到奖励日历失败：${err?.message || err}`);
             return true;
         }
         let signInfo = null;
-        if (cookie && uid && uid !== '0') {
+        if (ctx.ok) {
             try {
-                const infoRes = await api.getSignInfo(HYG_SIGN_ACT_ID);
+                const infoRes = await api.getSignInfo();
                 signInfo = infoRes?.data || null;
             }
             catch {
@@ -494,8 +462,8 @@ export class MysQuery extends PlanetPlugin {
         return this.renderSignPage({
             home: homeRes?.data || {},
             signInfo,
-            uid: uid !== '0' ? uid : '',
-            gameName: active?.gameName || '',
+            uid: ctx.ok ? ctx.uid : '',
+            gameName: ctx.ok ? ctx.gameName : '',
             justSigned: false,
             statusText: signInfo
                 ? signInfo.is_sign
@@ -516,15 +484,15 @@ export class MysQuery extends PlanetPlugin {
         let justSigned = false;
         let statusText = '';
         try {
-            const infoRes = await api.getSignInfo(HYG_SIGN_ACT_ID);
+            const infoRes = await api.getSignInfo();
             signInfo = infoRes?.data || {};
             if (signInfo.is_sign) {
                 statusText = `今日已完成签到 · 本月累计 ${signInfo.total_sign_day ?? 0} 天`;
             }
             else {
-                await api.sign(HYG_SIGN_ACT_ID);
+                await api.sign();
                 justSigned = true;
-                const refreshed = await api.getSignInfo(HYG_SIGN_ACT_ID).catch(() => null);
+                const refreshed = await api.getSignInfo().catch(() => null);
                 if (refreshed?.data) {
                     signInfo = refreshed.data;
                 }
@@ -544,7 +512,7 @@ export class MysQuery extends PlanetPlugin {
         }
         let home = {};
         try {
-            const homeRes = await api.getSignHome(HYG_SIGN_ACT_ID);
+            const homeRes = await api.getSignHome();
             home = homeRes?.data || {};
         }
         catch {

@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import _ from 'lodash';
 import md5 from 'md5';
 import settings from './settings.js';
-import { HYG_BBS_GIDS, HYG_GAME_BIZ_CN, HYG_SERVER_CN, HYG_SIGN_ACT_ID } from './mysapi/api.js';
+import { HYG_BBS_GIDS, HYG_GAME_BIZ_CN, HYG_GAME_BIZ_OS, HYG_SERVER_CN } from './mysapi/api.js';
 import { MysError } from './mysapi/error.js';
 import HygApiTool from './mysapi/tool.js';
 function randomString(length = 6) {
@@ -55,7 +55,7 @@ export default class MysHygApi {
             this._device = option.device || crypto.randomUUID();
         }
         this.server = option.server || this.getServer();
-        this.gameBiz = option.gameBiz || (this.server === HYG_SERVER_CN ? HYG_GAME_BIZ_CN : 'hyg_global');
+        this.gameBiz = option.gameBiz || (this.server === HYG_SERVER_CN ? HYG_GAME_BIZ_CN : HYG_GAME_BIZ_OS);
         this.apiTool = new HygApiTool(this.uid, this.server, {
             gameBiz: this.gameBiz,
             endpointOverrides: option.endpointOverrides,
@@ -67,11 +67,15 @@ export default class MysHygApi {
         return v2Id || ck.match(/(?:^|;)\s*(?:ltuid|account_id|stuid)=(\d+)\s*(?=;|$)/)?.[1] || '';
     }
     getServer() {
-        const uidStr = this.uid.toString();
-        if (uidStr.length < 10) {
-            return HYG_SERVER_CN;
-        }
-        switch (uidStr.slice(0, -8)) {
+        switch (this.uid.slice(0, -8)) {
+            case '6':
+                return 'prod_official_us';
+            case '7':
+                return 'prod_official_eu';
+            case '8':
+                return 'prod_official_asia';
+            case '9':
+                return 'prod_official_cht';
             case '10':
                 return 'prod_gf_us';
             case '15':
@@ -407,35 +411,14 @@ export default class MysHygApi {
     async getHygNpcBasic() {
         return this.getData('hygNpcBasic');
     }
-    async getSignHome(actId = HYG_SIGN_ACT_ID) {
-        return this.getData('hygSignHome', {
-            endpointOverrides: actId !== HYG_SIGN_ACT_ID
-                ? { hygSignHome: { query: `lang=zh-cn&act_id=${actId}` } }
-                : undefined,
-        });
+    async getSignHome(actId) {
+        return this.getData('hygSignHome', { actId });
     }
-    async getSignInfo(actId = HYG_SIGN_ACT_ID) {
-        return this.getData('hygSignInfo', {
-            endpointOverrides: actId !== HYG_SIGN_ACT_ID
-                ? { hygSignInfo: { query: `lang=zh-cn&act_id=${actId}&region=${this.server}&uid=${this.uid}` } }
-                : undefined,
-        });
+    async getSignInfo(actId) {
+        return this.getData('hygSignInfo', { actId });
     }
-    async sign(actId = HYG_SIGN_ACT_ID) {
-        return this.getData('hygSign', {
-            endpointOverrides: actId !== HYG_SIGN_ACT_ID
-                ? {
-                    hygSign: {
-                        body: {
-                            act_id: actId,
-                            region: this.server,
-                            uid: this.uid,
-                            lang: 'zh-cn',
-                        },
-                    },
-                }
-                : undefined,
-        });
+    async sign(actId) {
+        return this.getData('hygSign', { actId });
     }
     async exchangeCdkey(cdkey) {
         const code = String(cdkey || '').trim();
