@@ -385,28 +385,72 @@ export default class MysHygApi {
     const ltuid = MysHygApi.getLtuid(this.cookie)
     const r = (globalThis as any).redis
     if (ltuid && r?.get) {
-      try {
-        const bindRaw = (await r.get(`HYG:DEVICE_FP:${ltuid}:BIND`)) || (await r.get(`ZZZ:DEVICE_FP:${ltuid}:BIND`))
-        if (bindRaw) {
-          const bindInfo = JSON.parse(bindRaw)
-          next.productName ??= bindInfo?.deviceProduct
-          next.deviceType ??= bindInfo?.deviceName
-          next.modelName ??= bindInfo?.deviceModel
-          next.oaid ??= bindInfo?.oaid
-          next.osVersion ??= bindInfo?.androidVersion
-          next.deviceInfo ??= bindInfo?.deviceFingerprint
-          next.board ??= bindInfo?.deviceBoard
+      const hyg = `HYG:DEVICE_FP:${ltuid}`
+      const sources = [
+        [`${hyg}:BIND`, `${hyg}:FP`, `${hyg}:ID`],
+        [`ZZZ:DEVICE_FP:${ltuid}:BIND`, `ZZZ:DEVICE_FP:${ltuid}:FP`, `ZZZ:DEVICE_FP:${ltuid}:ID`],
+        [`genshin:device_fp:${ltuid}:bind`, `genshin:device_fp:${ltuid}:fp`, `genshin:device_fp:${ltuid}:id`],
+      ]
+      // 回填只做短期缓存，避免重新绑定或解绑后旧值一直生效。
+      const maxCacheSeconds = 24 * 60 * 60
+      const cacheSeconds = async (...keys: string[]) => {
+        if (typeof r.ttl !== 'function') return maxCacheSeconds
+        const ttls: number[] = await Promise.all(keys.map(key => r.ttl(key)))
+        if (ttls.some(ttl => ttl === -2 || ttl === 0)) return 0
+        return Math.min(maxCacheSeconds, ...ttls.filter(ttl => ttl > 0))
+      }
+      let hasBind = false
+      let hasPair = false
+      for (const [i, [bindKey, fpKey, idKey]] of sources.entries()) {
+        if (!hasBind) {
+          try {
+            const raw = await r.get(bindKey)
+            const bind = raw ? JSON.parse(raw) : null
+            if (bind && typeof bind === 'object' && !Array.isArray(bind)) {
+              hasBind = true
+              next.productName ??= bind.deviceProduct
+              next.deviceType ??= bind.deviceName
+              next.modelName ??= bind.deviceModel
+              next.oaid ??= bind.oaid
+              next.osVersion ??= bind.androidVersion
+              next.deviceInfo ??= bind.deviceFingerprint
+              next.board ??= bind.deviceBoard
+              if (i > 0 && r.set) {
+                const ttl = await cacheSeconds(bindKey)
+                if (ttl) await r.set(`${hyg}:BIND`, raw, { EX: ttl })
+              }
+            }
+          } catch {
+            // 无效资料或 Redis 异常不影响设备对的读取。
+          }
         }
-        const deviceFp = (await r.get(`HYG:DEVICE_FP:${ltuid}:FP`)) || (await r.get(`ZZZ:DEVICE_FP:${ltuid}:FP`))
-        const deviceId = (await r.get(`HYG:DEVICE_FP:${ltuid}:ID`)) || (await r.get(`ZZZ:DEVICE_FP:${ltuid}:ID`))
-        if (deviceFp && deviceId) {
-          next.deviceFp = deviceFp
-          next.deviceId = deviceId
-          next.headers!['x-rpc-device_fp'] = deviceFp
-          next.headers!['x-rpc-device_id'] = deviceId
+        if (!hasPair) {
+          try {
+            const [fp, id] = typeof r.mGet === 'function'
+              ? await r.mGet([fpKey, idKey])
+              : await Promise.all([r.get(fpKey), r.get(idKey)])
+            // 不把一个来源的 FP 与另一个来源的 ID 拼成一对。
+            if (fp && id) {
+              hasPair = true
+              next.deviceFp = fp
+              next.deviceId = id
+              next.headers!['x-rpc-device_fp'] = fp
+              next.headers!['x-rpc-device_id'] = id
+              if (i > 0 && r.multi) {
+                const ttl = await cacheSeconds(fpKey, idKey)
+                if (ttl) {
+                  await r.multi()
+                    .set(`${hyg}:FP`, fp, { EX: ttl })
+                    .set(`${hyg}:ID`, id, { EX: ttl })
+                    .exec()
+                }
+              }
+            }
+          } catch {
+            // 回填失败也不影响本次使用已读取的设备对。
+          }
         }
-      } catch {
-        // 忽略 redis 读取异常，降级为默认设备参数
+        if (hasBind && hasPair) break
       }
     }
     return next
