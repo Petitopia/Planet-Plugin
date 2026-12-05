@@ -6,13 +6,13 @@
 .sb-note{text-align:center;font-size:13px;font-weight:700;border-radius:10px;padding:6px 12px}
 .sb-note.ok{background:rgba(143,227,200,.14);border:1px solid rgba(143,227,200,.4);color:#bff5e6}
 .sb-note.warn{background:rgba(255,180,60,.16);border:1px solid rgba(255,180,60,.5);color:#ffe0a8}
-.board{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start}
-.grp{background:rgba(255,255,255,.06);border:1px solid rgba(143,227,200,.22);border-radius:12px;padding:7px 8px;break-inside:avoid}
-.grp.w1{width:calc(25% - 7.5px)} .grp.w2{width:calc(50% - 5px)} .grp.w4{width:100%}
+.cols{display:flex;gap:10px;align-items:flex-start;width:100%}
+.col{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
+.grp{background:rgba(255,255,255,.06);border:1px solid rgba(143,227,200,.22);border-radius:12px;padding:7px 8px;min-width:0;overflow:hidden}
 .gh{display:flex;align-items:center;gap:6px;margin-bottom:6px}
 .gl{font-size:13px;font-weight:800;color:#ffe4ad}.gc{font-size:11px;font-weight:700;padding:1px 6px;border-radius:7px;background:rgba(255,210,127,.18);color:#ffd27f}
 .ig{display:grid;gap:6px}
-.ig.c2{grid-template-columns:repeat(2,1fr)} .ig.c4{grid-template-columns:repeat(4,1fr)} .ig.c6{grid-template-columns:repeat(6,1fr)}
+.ig.c2{grid-template-columns:repeat(2,1fr)} .ig.c3{grid-template-columns:repeat(3,1fr)}
 .it{display:flex;flex-direction:column;align-items:center}
 .thumb{width:54px;height:54px;border-radius:8px;object-fit:contain;background:rgba(0,0,0,.18)}
 .ph{width:54px;height:54px;border-radius:8px;background:rgba(143,227,200,.10);display:flex;align-items:center;justify-content:center}
@@ -26,18 +26,22 @@
 <% include(sys.header, { sys: sys, en: enTitle || 'GLENN SHOP', cn: title || '格连商店', subtitle: subtitle, banner: banner, isMock: false }) %>
 <div class="sb-wrap">
   {{if noteText}}<div class="sb-note {{if deduped}}ok{{else}}warn{{/if}}">{{noteText}}</div>{{/if}}
-  <div class="board">
-    {{each groups g}}
-    <div class="grp {{g.cls}}">
-      <div class="gh"><span class="gl">{{g.label}}</span><span class="gc">{{g.count}}</span></div>
-      <div class="ig {{g.ic}}">
-        {{each g.items it}}
-        <div class="it">
-          {{if it.img}}<img class="thumb" src="{{it.img}}"/>{{else}}<div class="ph"><svg viewBox="0 0 64 64" width="34" height="34"><circle cx="32" cy="32" r="30" fill="none" stroke="#8fe3c8" stroke-width="2" opacity="0.5"/><path d="M20 42c0-13 11-22 25-22 0 15-9 25-21 25-2 0-4-1.6-4-3z" fill="#8fe3c8"/></svg></div>{{/if}}
-          <div class="nm">{{it.name}}</div>
+  <div class="cols">
+    {{each columns col}}
+    <div class="col">
+      {{each col g}}
+      <div class="grp">
+        <div class="gh"><span class="gl">{{g.label}}</span><span class="gc">{{g.count}}</span></div>
+        <div class="ig {{g.ic}}">
+          {{each g.items it}}
+          <div class="it">
+            {{if it.img}}<img class="thumb" src="{{it.img}}"/>{{else}}<div class="ph"><svg viewBox="0 0 64 64" width="34" height="34"><circle cx="32" cy="32" r="30" fill="none" stroke="#8fe3c8" stroke-width="2" opacity="0.5"/><path d="M20 42c0-13 11-22 25-22 0 15-9 25-21 25-2 0-4-1.6-4-3z" fill="#8fe3c8"/></svg></div>{{/if}}
+            <div class="nm">{{it.name}}</div>
+          </div>
+          {{/each}}
         </div>
-        {{/each}}
       </div>
+      {{/each}}
     </div>
     {{/each}}
   </div>
