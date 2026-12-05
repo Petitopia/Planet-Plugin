@@ -21,8 +21,16 @@ async function post(p, body, timeoutMs = 12000) {
 }
 const num = v => (v == null || v === '' ? null : Number(v));
 export async function getShopItems() {
-    const d = await get('/shop/shop/items?limit=200');
-    return (d.items || []).map(r => ({ id: r.id, itemName: r.item_name, authorName: r.author_name, starCode: r.star_code, likes: r.likes, createdAt: r.created_at, status: r.status }));
+    let items = [];
+    let cursor = '';
+    for (let guard = 0; guard < 30; guard++) {
+        const d = await get(`/shop/shop/items?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+        items = items.concat(d.items || []);
+        if (!d.hasMore || !d.nextCursor)
+            break;
+        cursor = d.nextCursor;
+    }
+    return items.map(r => ({ id: r.id, itemName: r.item_name, authorName: r.author_name, starCode: r.star_code, likes: r.likes, createdAt: r.created_at, status: r.status }));
 }
 export async function getConsignment() {
     const d = await get('/shop/consignment/items?limit=200');

@@ -13,7 +13,7 @@ registerHelpModule({
     priority: 30,
     items: [
         { title: '格连商店', desc: '查看星光小站格连商店已发布商品，或按名称筛选', commands: ['商店', '商店 <商品名>'] },
-        { title: '发布商品', desc: '把商品发布到星光小站（需绑定账号）', commands: ['商店 发布 <商品名>'] },
+        { title: '发布商品', desc: '把商品发布到星光小站，可一次发多个（商品名用空格分隔，需绑定账号）', commands: ['商店 发布 <商品名1> <商品名2> …'] },
         { title: '特色花卉种子', desc: '查看/筛选星光小站特色花卉种子数据', commands: ['花卉种子', '花卉种子 <花卉名>'] },
     ],
 });
@@ -32,33 +32,52 @@ export class Shop extends PlanetPlugin {
     async publish() {
         const raw = this.parseMsgPrefix();
         const m = /^商店\s*发布\s+(.+)$/.exec(raw);
-        const itemName = (m?.[1] || '').trim();
-        if (!itemName)
+        const rawNames = (m?.[1] || '').trim();
+        if (!rawNames)
+            return true;
+        const names = rawNames.split(/\s+/).map((x) => x.trim()).filter(Boolean);
+        if (!names.length)
             return true;
         const bind = await this.requireBind();
         if (!bind)
             return true;
-        try {
-            await publishShop(bind, itemName);
-            await this.tradeReply(`已发布到星光小站格连商店：${itemName}\n（发布身份：${bind.gameName || bind.nickname} ｜ 星空码：${bind.starCode}）\n${TRADE_COMPLIANCE_TIP}`);
+        const ok = [];
+        const fail = [];
+        for (const name of names) {
+            try {
+                await publishShop(bind, name);
+                ok.push(name);
+            }
+            catch (e) {
+                fail.push(`${name}（${e?.message || e}）`);
+            }
         }
-        catch (e) {
-            await this.tradeReply(`发布失败：${e?.message || e}`);
-        }
+        const lines = [`格连商店发布完成：成功 ${ok.length} 件${fail.length ? `，失败 ${fail.length} 件` : ''}`];
+        if (ok.length)
+            lines.push(...ok.map((n) => `· ${n}`));
+        if (fail.length)
+            lines.push('失败：', ...fail.map((n) => `· ${n}`));
+        lines.push(`（发布身份：${bind.gameName || bind.nickname} ｜ 星空码：${bind.starCode}）`);
+        lines.push(TRADE_COMPLIANCE_TIP);
+        await this.tradeReply(lines.join('\n'));
         return true;
     }
     async listShop() {
         const raw = this.parseMsgPrefix();
         const m = /^商店(?:\s+(.+))?$/.exec(raw);
         let kw = (m?.[1] || '').trim();
-        const imageMode = kw === '图片';
+        const pm = /^图片(?:\s*(\d+))?$/.exec(kw);
+        const imageMode = !!pm;
+        const pageNo = pm && pm[1] ? Number(pm[1]) : 1;
         if (imageMode)
             kw = '';
         let rows = [];
         let norm = [];
+        let itemsAll = [];
         let title = '格连商店';
         try {
             let items = await getShopItems();
+            itemsAll = items;
             if (kw) {
                 const b = items.filter(i => (i.itemName || '').includes(kw));
                 items = b.length ? b : fuzzyFilter(items, kw, i => i.itemName || '');
@@ -83,8 +102,24 @@ export class Shop extends PlanetPlugin {
             await this.tradeReply(kw ? `格连商店暂无「${kw}」相关商品。` : '格连商店暂无已发布商品。');
             return true;
         }
-        if (imageMode)
-            return this.replyPaged(title, rows, { cols: 4, banner: { kind: 'brand' }, enTitle: 'GLENN SHOP' });
+        if (imageMode) {
+            const seen = new Set();
+            const byStar = new Map();
+            for (const it of (itemsAll || [])) {
+                const nm = String(it.itemName || '').trim();
+                if (!nm || seen.has(nm))
+                    continue;
+                seen.add(nm);
+                if (!it.starCode || !/^[A-Za-z0-9]{4,20}$/.test(String(it.starCode)))
+                    continue;
+                const k = it.starCode;
+                if (!byStar.has(k))
+                    byStar.set(k, []);
+                byStar.get(k).push({ name: nm, img: resolveImg(nm) });
+            }
+            const grp = [...byStar.keys()].sort().map((k) => ({ label: `星空码 ${k}`, items: byStar.get(k).sort((a, b) => a.name.localeCompare(b.name, 'zh')) }));
+            return this.replyGroupedPages(title, grp, { cols: 6, page: 100, pageNo, cmd: '商店 图片', banner: { kind: 'brand' }, enTitle: 'GLENN SHOP' });
+        }
         return this.replyTextForward(title, this.groupStarEntries(norm, it => `· ${it.name}`), '使用星空码访问星球即可');
     }
     async flowerSeeds() {
