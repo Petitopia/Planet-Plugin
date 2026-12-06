@@ -61,6 +61,11 @@ export async function getVegTickets() {
   }
   return all.map(r => ({ id: r.id, title: r.title, content: r.content, authorName: r.author_name, cropName: r.related_name, price: r.related_value, starCode: r.star_code, cropsData: r.crops_data, createdAt: r.created_at }))
 }
+export async function getHabitats() {
+  const d = await get('/habitats')
+  return d
+}
+
 export async function getActivities() {
   const d = await get('/activities?limit=50')
   const origin = base().replace(/\/api\/?$/, '')
