@@ -88,28 +88,55 @@ export class VegPrice extends PlanetPlugin {
             return true;
         }
         const title = kw ? `菜价 · ${kw}` : '今日菜价';
+        const pricesOf = (t) => {
+            const out = [];
+            const push = (c, p) => { const n = Number(p); const crop = String(c || '').trim(); if (crop && Number.isFinite(n))
+                out.push({ crop, price: n }); };
+            if (t.cropName && Number.isFinite(Number(t.price)))
+                push(t.cropName, t.price);
+            let cd = t.cropsData;
+            if (typeof cd === 'string') {
+                try {
+                    cd = JSON.parse(cd);
+                }
+                catch { }
+                if (typeof cd === 'string') {
+                    for (const seg of cd.split(/[|,;，；\n]+/)) {
+                        const mm = /^(.+?)\s*[:：]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(seg.trim());
+                        if (mm)
+                            push(mm[1], mm[2]);
+                    }
+                    cd = null;
+                }
+            }
+            if (cd && Array.isArray(cd.crops) && Array.isArray(cd.prices))
+                cd.crops.forEach((c, i) => push(c, cd.prices[i]));
+            return out;
+        };
+        const cropMap = {};
+        for (const t of tickets)
+            for (const x of pricesOf(t))
+                (cropMap[x.crop] = cropMap[x.crop] || []).push({ star: t.starCode || '-', price: x.price, author: t.authorName || '' });
+        const cropList = Object.keys(cropMap);
+        const rowsOf = (c) => {
+            const seen = new Set();
+            return cropMap[c].filter((x) => { const k = `${x.star}|${x.price}`; if (seen.has(k))
+                return false; seen.add(k); return true; })
+                .sort((a, b) => b.price - a.price).slice(0, 5);
+        };
+        const maxOf = (c) => cropMap[c].reduce((mx, x) => Math.max(mx, x.price), -1);
+        cropList.sort((a, b) => maxOf(b) - maxOf(a));
         if (imageMode) {
-            const rows = [...tickets].sort((a, b) => (Number(b.price) || -1) - (Number(a.price) || -1)).map(t => ({
-                name: t.cropName ? `${t.cropName} · ${t.price ?? '-'}` : (t.title || '菜价'),
-                meta: [t.starCode ? `星空码 ${t.starCode}` : '', t.authorName || ''].filter(Boolean).join(' · '),
-                img: resolveImg(t.cropName || t.title),
-            }));
+            const rows = [];
+            for (const crop of cropList)
+                for (const x of rowsOf(crop))
+                    rows.push({ name: `${crop} · ${x.price}`, meta: [x.star && x.star !== '-' ? `星空码 ${x.star}` : '', x.author || ''].filter(Boolean).join(' · '), img: resolveImg(crop) });
             return this.replyPaged(title, rows, { cols: 3, page: 100, pageNo, firstOnly: true, cmd: '菜价 图片', banner: { kind: 'brand' }, enTitle: 'VEG PRICE' });
         }
-        const cropMap = {};
-        for (const t of tickets) {
-            const crop = t.cropName || t.title || '菜价';
-            const pv = Number(t.price);
-            const price = isNaN(pv) ? (t.price ?? '-') : pv;
-            (cropMap[crop] = cropMap[crop] || []).push({ star: t.starCode || '-', price });
-        }
-        const cropList = Object.keys(cropMap);
-        const maxOf = (c) => Math.max(...cropMap[c].map((x) => typeof x.price === 'number' ? x.price : -1));
-        cropList.sort((a, b) => maxOf(b) - maxOf(a));
         const entries = cropList.map((crop) => {
-            const arr = cropMap[crop].sort((a, b) => (typeof b.price === 'number' ? b.price : -1) - (typeof a.price === 'number' ? a.price : -1));
+            const arr = rowsOf(crop);
             const body = arr.map((x, i) => `${i + 1}. ${x.star}  ${x.price}碎钱`).join('\n');
-            return { nick: crop, text: `${crop}菜价排行：\n${body}` };
+            return { nick: crop, text: `${crop}菜价排行（前5）：\n${body}` };
         });
         return this.replyTextForward(title, entries, '使用星空码访问星球即可');
     }
