@@ -51,8 +51,15 @@ export async function getFeaturedFlowers() {
   return (d.items || []).map(r => ({ id: r.id, flower: r.flower, starCode: r.star_code, authorUid: r.author_uid, createdAt: r.created_at }))
 }
 export async function getVegTickets() {
-  const d = await get('/tickets?type=vegetable_price&limit=50')
-  return (d.tickets || d.items || []).map(r => ({ id: r.id, title: r.title, content: r.content, authorName: r.author_name, cropName: r.related_name, price: r.related_value, starCode: r.star_code, cropsData: r.crops_data, createdAt: r.created_at }))
+  let all = []
+  let cursor = ''
+  for (let guard = 0; guard < 30; guard++) {
+    const d = await get(`/tickets?type=vegetable_price&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
+    all = all.concat(d.tickets || d.items || [])
+    if (!d.hasMore || !d.nextCursor) break
+    cursor = d.nextCursor
+  }
+  return all.map(r => ({ id: r.id, title: r.title, content: r.content, authorName: r.author_name, cropName: r.related_name, price: r.related_value, starCode: r.star_code, cropsData: r.crops_data, createdAt: r.created_at }))
 }
 export async function getActivities() {
   const d = await get('/activities?limit=50')
