@@ -158,43 +158,44 @@ export class Shop extends PlanetPlugin {
         });
     }
     async habitatNeeds() {
-        let data = null;
+        let items = [];
         try {
-            data = await getHabitats();
+            items = await getShopHabitatItems();
         }
         catch (e) {
-            await this.tradeReply(`读取小栖地清单失败：${e?.message || e}`);
+            await this.tradeReply(`读取小栖地商品失败：${e?.message || e}`);
             return true;
         }
-        const plots = data?.plots || [];
-        const rows = [];
-        let total = 0;
-        for (const p of plots) {
-            const lines = [];
-            for (const it of p.items || []) {
-                const shop = it.shop;
-                if (!shop || !(shop.count > 0))
-                    continue;
-                const uids = [...new Set((shop.listings || []).map((x) => String(x.uid || '')).filter(Boolean))].slice(0, 5);
-                const price = shop.minPrice != null ? `，最低 ${shop.minPrice} 碎钱` : '';
-                const sellers = uids.length ? `，卖家 UID ${uids.join('/')}` : '';
-                lines.push(`· ${it.name} ×${it.quantity ?? 1} ｜ 在售 ${shop.count} 件${price}${sellers}`);
-                total += 1;
+        const nowBj = new Date(Date.now() + 8 * 3600 * 1000);
+        const dateStr = `[${nowBj.getUTCMonth() + 1}月${nowBj.getUTCDate()}日]`;
+        const order = [];
+        const codes = new Map();
+        for (const it of items || []) {
+            const name = String(it.item_name || '').trim();
+            if (!name)
+                continue;
+            const code = String(it.star_code || '').trim();
+            if (!codes.has(name)) {
+                codes.set(name, []);
+                order.push(name);
             }
-            if (lines.length)
-                rows.push({ plot: p.name, star: Number(p.star) || 0, lines });
+            if (code && !codes.get(name).includes(code) && codes.get(name).length < 3)
+                codes.get(name).push(code);
         }
-        if (!total) {
-            await this.tradeReply('小栖地所需家具当前在格连商店暂无在售。');
+        const lines = [`${dateStr}小栖息地商品汇总：`, '直接使用星空码访问即可'];
+        let n = 0;
+        for (const name of order) {
+            const cs = codes.get(name) || [];
+            if (!cs.length)
+                continue;
+            lines.push(`${name}  ${cs.join('  ')}`);
+            n++;
+        }
+        if (!n) {
+            await this.tradeReply('小栖地商品当前暂无在售。');
             return true;
         }
-        rows.sort((a, b) => a.star - b.star || a.plot.localeCompare(b.plot, 'zh'));
-        const out = ['星光小站 · 格连商店', `小栖地所需（在售）共 ${total} 件 · ${rows.length} 块地`, ''];
-        for (const r of rows) {
-            out.push(`【${r.plot}】★${r.star}`, ...r.lines, '');
-        }
-        out.push('整理自三测，公测会调整，以游戏内实际显示为准。');
-        await this.reply(out.join('\n'));
+        await this.reply(lines.join('\n'));
         return true;
     }
     async flowerSeeds() {
