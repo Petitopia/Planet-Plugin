@@ -14,7 +14,7 @@ registerHelpModule({
   icon: '💰',
   priority: 30,
   items: [
-    { title: '格连商店', desc: '默认按星空码分组出图（去重），支持按商品名筛选和翻页', commands: ['商店', '商店 <商品名>', '商店 <页码> [商品名]'] },
+    { title: '格连商店', desc: '默认按星空码分组出图（去重），支持按商品名筛选和翻页', commands: ['商店', '商店 <商品名>', '商店 <页码> [商品名]', '商店 小栖地相关'] },
     { title: '商店详细', desc: '查看未去重的完整商品数据（图片，可分页）', commands: ['商店 详细', '商店 详细 <页码>'] },
     { title: '发布商品', desc: '把商品发布到星光小站，可一次发多个（商品名用空格分隔，需绑定账号）', commands: ['商店 发布 <商品名1> <商品名2> …'] },
     { title: '特色花卉种子', desc: '查看/筛选星光小站特色花卉种子数据', commands: ['花卉种子', '花卉种子 <花卉名>'] },
@@ -29,6 +29,7 @@ export class Shop extends PlanetPlugin {
       rule: [
         { reg: `${rulePrefix}\\s*商店\\s*发布\\s+(.+)$`, fnc: 'publish' },
         { reg: `${rulePrefix}\\s*商店\\s*详细(?:\\s*(\\d+))?$`, fnc: 'detailed' },
+        { reg: `${rulePrefix}\\s*商店\\s*小栖地相关$`, fnc: 'habitatNeeds' },
         { reg: `${rulePrefix}\\s*花卉种子(?:\\s+(.+))?$`, fnc: 'flowerSeeds' },
         { reg: `${rulePrefix}\\s*商店(?:\\s+(.+))?$`, fnc: 'listShop' },
       ],
@@ -131,6 +132,34 @@ export class Shop extends PlanetPlugin {
       pageNo, cmd: '商店 详细', enTitle: 'GLENN SHOP', deduped: false,
       noteText: '商品数据：未去重（含重复商品）', detailHint: '指令：p商店 查看去重图', extraActions: [{ text: '去重图', command: '商店' }],
     })
+  }
+
+  async habitatNeeds() {
+    let data: any = null
+    try { data = await getHabitats() } catch (e) { await this.tradeReply(`读取小栖地清单失败：${e?.message || e}`); return true }
+    const plots = data?.plots || []
+    const rows: { plot: string; star: number; lines: string[] }[] = []
+    let total = 0
+    for (const p of plots) {
+      const lines: string[] = []
+      for (const it of p.items || []) {
+        const shop = it.shop
+        if (!shop || !(shop.count > 0)) continue
+        const uids = [...new Set((shop.listings || []).map((x: any) => String(x.uid || '')).filter(Boolean))].slice(0, 5)
+        const price = shop.minPrice != null ? `，最低 ${shop.minPrice} 碎钱` : ''
+        const sellers = uids.length ? `，卖家 UID ${uids.join('/')}` : ''
+        lines.push(`· ${it.name} ×${it.quantity ?? 1} ｜ 在售 ${shop.count} 件${price}${sellers}`)
+        total += 1
+      }
+      if (lines.length) rows.push({ plot: p.name, star: Number(p.star) || 0, lines })
+    }
+    if (!total) { await this.tradeReply('小栖地所需家具当前在格连商店暂无在售。'); return true }
+    rows.sort((a, b) => a.star - b.star || a.plot.localeCompare(b.plot, 'zh'))
+    const out = ['星光小站 · 格连商店', `小栖地所需（在售）共 ${total} 件 · ${rows.length} 块地`, '']
+    for (const r of rows) { out.push(`【${r.plot}】★${r.star}`, ...r.lines, '') }
+    out.push('整理自三测，公测会调整，以游戏内实际显示为准。')
+    await this.reply(out.join('\n'))
+    return true
   }
 
   async flowerSeeds() {
