@@ -1,7 +1,13 @@
 export const HYG_GAME_KEY = 'pet'
 
+/** Check whether a genshin NoteUser/MysUser actually supports the `pet` game key instead of aliasing it to `gs`. */
+export function supportsHygGameKey(target: any): boolean {
+  return typeof target?.gameKey !== 'function' || target.gameKey(HYG_GAME_KEY) === HYG_GAME_KEY
+}
+
 /** Read the selected role without letting NoteUser persist a default selection. */
 export function readSelectedHygRole(noteUser: any) {
+  if (!supportsHygGameKey(noteUser)) return null
   const uid = String((typeof noteUser?.getGameDs === 'function'
     ? noteUser.getGameDs(HYG_GAME_KEY)?.uid
     : noteUser?.getUid?.(HYG_GAME_KEY)) || '').trim()
