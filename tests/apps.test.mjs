@@ -840,3 +840,81 @@ test('HygUserContext validates local UID ownership and rejects unrelated cookies
     setMysApiFactory(null)
   }
 })
+
+test('Code merges holyfox API codes with local codes in parallel and redeems the union', async () => {
+  const prevFetch = globalThis.fetch
+  const calledCodes = []
+  setRedeemBatchDelayMs(0)
+  globalThis.fetch = async (url, init = {}) => {
+    if (String(url).includes('petiti-planet.holyfox.net/api/codes')) {
+      return new Response(
+        JSON.stringify({
+          author: 'MortalCat',
+          codes: [
+            { code: 'XBGD1204', reward: '奇物海哨*10', all_rewards: '', expires_at: '2027-01-03 10:00' },
+            { code: 'HANVT5WDAL86', reward: '碎钱*300 足迹*200', all_rewards: '', expires_at: '' },
+            { code: 'EXPIRED_HOLYFOX', reward: '旧奖励', all_rewards: '', expires_at: '2020-01-01 00:00' },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    }
+    return prevFetch(url, init)
+  }
+
+  setMysApiFactory((uid, cookie, option = {}) => new MysHygApi(uid, cookie, {
+    ...option,
+    fetcher: async (url, init = {}) => {
+      if (url.includes('getUserGameRolesByCookie')) {
+        return {
+          retcode: 0,
+          message: 'OK',
+          data: {
+            list: [
+              { game_biz: 'hyg_cn', region: 'prod_gf_cn', region_name: '星海官服', game_uid: '100193099', nickname: '测试号', level: 3, is_chosen: true },
+            ],
+          },
+        }
+      }
+      if (url.includes('webExchangeCdkeyRisk') || url.includes('webExchangeCdkey')) {
+        const body = init.body ? JSON.parse(init.body) : {}
+        const cdkey = body.cdkey || new URL(url).searchParams.get('cdkey') || ''
+        calledCodes.push(cdkey)
+        return { retcode: 0, message: 'OK', data: { msg: '兑换成功' } }
+      }
+      return { retcode: 0, message: 'OK', data: {} }
+    },
+  }))
+
+  const sharedUser = {
+    mysUsers: {
+      '378227999': {
+        ltuid: '378227999',
+        ck: 'ltuid_v2=378227999; cookie_token_v2=shared_token',
+      },
+    },
+  }
+
+  try {
+    const queryEv = createMockEvent({ msg: 'p兑换码', user_id: 666677 })
+    await dispatchApp(Code, queryEv)
+    assert.equal(queryEv._renders.length, 1)
+    const titles = queryEv._renders[0].payload.sections.map(s => s.title)
+    assert.ok(titles.includes('HANVT5WDAL86'))
+    assert.ok(!titles.includes('EXPIRED_HOLYFOX'))
+
+    const batchEv = createMockEvent({ msg: 'p一键兑换', user_id: 666677, user: sharedUser })
+    await dispatchApp(Code, batchEv)
+    assert.ok(calledCodes.includes('HANVT5WDAL86'), 'should redeem code from holyfox API')
+    assert.ok(calledCodes.includes('XBGD1204'), 'should redeem deduplicated code')
+    assert.ok(calledCodes.includes('XBGD666'), 'should redeem code from local source')
+    assert.ok(!calledCodes.includes('EXPIRED_HOLYFOX'), 'should skip expired code')
+    assert.ok(!calledCodes.includes('PTPL1204'), 'should skip non-CN code')
+    // 11 CN codes from local + 1 new CN code (HANVT5WDAL86) from holyfox = 12
+    assert.equal(calledCodes.length, 12)
+  } finally {
+    globalThis.fetch = prevFetch
+    setMysApiFactory(null)
+    setRedeemBatchDelayMs(6000)
+  }
+})

@@ -8,6 +8,7 @@ import { LocalAdapter } from './adapters/local.js'
 import { BuyanAdapter } from './adapters/buyan.js'
 import { miyousheAdapter } from './adapters/miyoushe.js'
 import { MockAdapter } from './adapters/mock.js'
+import { HolyfoxAdapter } from './adapters/holyfox.js'
 
 export class DataSourceManager {
   private adapters = new Map<string, SourceAdapter>()
@@ -17,6 +18,7 @@ export class DataSourceManager {
     this.registerAdapter(new BugubookAdapter())
     this.registerAdapter(new LocalAdapter())
     this.registerAdapter(new BuyanAdapter())
+    this.registerAdapter(new HolyfoxAdapter())
     this.registerAdapter(miyousheAdapter)
     this.registerAdapter(new MockAdapter())
   }
@@ -136,45 +138,57 @@ export class DataSourceManager {
   }
 
   /**
-   * 按优先级合并多个启用的数据源（高优先级条目优先保留，低优先级补充缺口）
+   * 并行请求所有启用的数据源并按优先级取并集（高优先级条目优先保留，可选合并补充字段）
    */
   async queryMerged<T>(
     domain: Planet.SourceDomain,
     fn: (adapter: SourceAdapter, ctx: SourceQueryContext) => Promise<T[] | null | undefined> | undefined,
-    keyFn: (item: T) => string
+    keyFn: (item: T) => string,
+    mergeFn?: (existing: T, incoming: T) => T
   ): Promise<Planet.SourceResult<T[]>> {
-    const candidates = this.listSources(domain).filter(s => s.enabled)
+    const candidates = this.listSources(domain)
+      .filter(s => s.enabled)
+      .map(cfg => ({ cfg, adapter: this.adapters.get(cfg.id) }))
+      .filter((entry): entry is { cfg: Planet.SourceConfig; adapter: SourceAdapter } => Boolean(entry.adapter))
+
     const seen = new Map<string, T>()
     const usedSources: string[] = []
     let primaryMeta: Planet.SourceMeta | null = null
     const errors: string[] = []
 
-    for (const cfg of candidates) {
-      const adapter = this.adapters.get(cfg.id)
-      if (!adapter) continue
-      try {
-        const list = await fn(adapter, { config: cfg })
-        if (!Array.isArray(list) || list.length === 0) continue
-        if (!primaryMeta) {
-          primaryMeta = {
-            sourceId: cfg.id,
-            sourceName: cfg.name,
-            priority: cfg.priority,
-            isMock: Boolean(cfg.isMock),
-            fromCache: false,
-            reserved: Boolean(cfg.reserved),
-            fetchedAt: new Date().toISOString(),
-          }
+    const settled = await Promise.allSettled(
+      candidates.map(({ cfg, adapter }) => Promise.resolve(fn(adapter, { config: cfg })))
+    )
+
+    for (let i = 0; i < candidates.length; i++) {
+      const { cfg } = candidates[i]
+      const result = settled[i]
+      if (result.status === 'rejected') {
+        errors.push(`${cfg.name}: ${result.reason?.message || '查询失败'}`)
+        continue
+      }
+      const list = result.value
+      if (!Array.isArray(list) || list.length === 0) continue
+      if (!primaryMeta) {
+        primaryMeta = {
+          sourceId: cfg.id,
+          sourceName: cfg.name,
+          priority: cfg.priority,
+          isMock: Boolean(cfg.isMock),
+          fromCache: false,
+          reserved: Boolean(cfg.reserved),
+          fetchedAt: new Date().toISOString(),
         }
-        usedSources.push(`${cfg.name}(P${cfg.priority})`)
-        for (const item of list) {
-          const key = keyFn(item)
-          if (!seen.has(key)) {
-            seen.set(key, item)
-          }
+      }
+      usedSources.push(`${cfg.name}(P${cfg.priority})`)
+      for (const item of list) {
+        const key = keyFn(item)
+        const existing = seen.get(key)
+        if (!existing) {
+          seen.set(key, item)
+        } else if (mergeFn) {
+          seen.set(key, mergeFn(existing, item))
         }
-      } catch (err: any) {
-        errors.push(`${cfg.name}: ${err?.message || '查询失败'}`)
       }
     }
 

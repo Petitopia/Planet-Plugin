@@ -556,10 +556,54 @@ export async function getAllGuides(): Promise<Planet.SourceResult<Planet.GuideDa
   return sourceManager.queryFirst('guides', (adapter, ctx) => adapter.getGuides?.(ctx))
 }
 
+function normalizeRedeemCode(raw: Planet.RedeemCode, todayStr: string): Planet.RedeemCode {
+  const code = String(raw.code || '').trim()
+  const validUntilRaw = String(raw.validUntil ?? '').trim()
+  const validUntilMatch = /^(\d{4}-\d{2}-\d{2})/.exec(validUntilRaw)
+  const validUntil = validUntilMatch ? validUntilMatch[1] : validUntilRaw
+  const isExpired = raw.status === 'expired' || (Boolean(validUntil) && validUntil < todayStr)
+  return {
+    ...raw,
+    id: raw.id || `code-${code.toLowerCase()}`,
+    name: String(raw.name || code).trim(),
+    aliases: Array.isArray(raw.aliases) ? raw.aliases : [],
+    category: raw.category || '兑换码',
+    code,
+    origin: String(raw.origin || '官方').trim(),
+    validUntil,
+    reward: String(raw.reward || '未知奖励').trim(),
+    status: isExpired ? 'expired' : raw.status === 'pending' ? 'pending' : 'active',
+    server: raw.server ? String(raw.server).trim() : undefined,
+    note: raw.note ? String(raw.note).trim() : undefined,
+    source: raw.source || '未知来源',
+    verified: raw.verified ?? 'community',
+    updatedAt: raw.updatedAt || todayStr,
+  }
+}
+
+function mergeRedeemCode(existing: Planet.RedeemCode, incoming: Planet.RedeemCode): Planet.RedeemCode {
+  return {
+    ...existing,
+    validUntil: existing.validUntil || incoming.validUntil,
+    server: existing.server || incoming.server,
+    note: existing.note || incoming.note,
+    reward: existing.reward && existing.reward !== '未知奖励' ? existing.reward : incoming.reward,
+    status: existing.status === 'expired' || incoming.status === 'expired' ? 'expired' : existing.status,
+  }
+}
+
 export async function getAllCodes(): Promise<Planet.SourceResult<Planet.RedeemCode[]>> {
+  const todayStr = new Date().toISOString().slice(0, 10)
   return sourceManager.queryMerged(
     'codes',
-    (adapter, ctx) => adapter.getCodes?.(ctx),
-    c => c.code.toUpperCase()
+    async (adapter, ctx) => {
+      const list = await adapter.getCodes?.(ctx)
+      if (!Array.isArray(list)) return list
+      return list
+        .map(item => normalizeRedeemCode(item, todayStr))
+        .filter(item => Boolean(item.code))
+    },
+    c => c.code.trim().toUpperCase(),
+    mergeRedeemCode
   )
 }

@@ -115,3 +115,115 @@ test('miyoushe reserved adapter defaults to mock and supports custom IMiyousheCl
   assert.equal(realNews.data[0].isMock, false)
   miyousheAdapter.resetClient()
 })
+
+test('queryMerged runs code adapters in parallel and takes union with normalized format', async () => {
+  const { HolyfoxAdapter, normalizeHolyfoxCodes } = await import('../dist/lib/sources/adapters/holyfox.js')
+  const normalized = normalizeHolyfoxCodes(
+    [
+      { code: 'XBGD1204', reward: '奇物海哨*10', all_rewards: '', expires_at: '2027-01-03 10:00' },
+      { code: 'HANVT5WDAL86', reward: '', all_rewards: '碎钱*300 足迹*200', expires_at: '' },
+      { code: 'EXPIRED01', reward: '过期奖励', all_rewards: '', expires_at: '2025-01-01 00:00' },
+    ],
+    '2026-12-07'
+  )
+  assert.equal(normalized.length, 3)
+  assert.equal(normalized[0].validUntil, '2027-01-03')
+  assert.equal(normalized[0].status, 'active')
+  assert.equal(normalized[1].reward, '碎钱*300 足迹*200')
+  assert.equal(normalized[1].validUntil, '')
+  assert.equal(normalized[2].status, 'expired')
+
+  const mgr = new DataSourceManager()
+  mgr.setSourcePriority('holyfox', 85)
+  mgr.setSourcePriority('local', 70)
+
+  const timeline = []
+  let activeCount = 0
+  let maxConcurrent = 0
+
+  mgr.registerAdapter({
+    id: 'holyfox',
+    async getCodes() {
+      activeCount++
+      maxConcurrent = Math.max(maxConcurrent, activeCount)
+      timeline.push('holyfox:start')
+      await new Promise(r => setTimeout(r, 30))
+      timeline.push('holyfox:end')
+      activeCount--
+      return normalizeHolyfoxCodes(
+        [
+          { code: 'XBGD1204', reward: '奇物海哨*10', expires_at: '2027-01-03 10:00' },
+          { code: 'HANVT5WDAL86', reward: '碎钱*300 足迹*200', expires_at: '' },
+        ],
+        '2026-12-07'
+      )
+    },
+  })
+
+  mgr.registerAdapter({
+    id: 'local',
+    async getCodes() {
+      activeCount++
+      maxConcurrent = Math.max(maxConcurrent, activeCount)
+      timeline.push('local:start')
+      await new Promise(r => setTimeout(r, 30))
+      timeline.push('local:end')
+      activeCount--
+      return [
+        {
+          id: 'code-106',
+          name: 'XBGD1204',
+          aliases: [],
+          category: '兑换码',
+          code: 'xbgd1204',
+          origin: '官方',
+          validUntil: '',
+          reward: '奇物海哨×10',
+          status: 'active',
+          source: '官方公告',
+          verified: 'official',
+          updatedAt: '2026-12-04',
+          note: '官方前瞻兑换码',
+        },
+        {
+          id: 'code-local-only',
+          name: 'LOCALONLY',
+          aliases: [],
+          category: '兑换码',
+          code: 'LOCALONLY',
+          origin: '官方',
+          validUntil: '',
+          reward: '碎钱×50',
+          status: 'active',
+          source: '官方公告',
+          verified: 'official',
+          updatedAt: '2026-12-04',
+        },
+      ]
+    },
+  })
+
+  const res = await mgr.queryMerged(
+    'codes',
+    (adapter, ctx) => adapter.getCodes?.(ctx),
+    c => c.code.trim().toUpperCase(),
+    (existing, incoming) => ({
+      ...existing,
+      validUntil: existing.validUntil || incoming.validUntil,
+      note: existing.note || incoming.note,
+    })
+  )
+
+  assert.equal(res.ok, true)
+  assert.ok(maxConcurrent >= 2, `Expected parallel execution, got maxConcurrent=${maxConcurrent}`)
+  assert.equal(res.data.length, 3)
+  const merged1204 = res.data.find(c => c.code.toUpperCase() === 'XBGD1204')
+  assert.equal(merged1204?.validUntil, '2027-01-03')
+  assert.equal(merged1204?.note, '官方前瞻兑换码')
+  assert.ok(res.data.some(c => c.code === 'HANVT5WDAL86'))
+  assert.ok(res.data.some(c => c.code === 'LOCALONLY'))
+
+  // Ensure HolyfoxAdapter class instantiates cleanly
+  const hf = new HolyfoxAdapter()
+  assert.equal(hf.id, 'holyfox')
+})
