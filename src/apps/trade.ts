@@ -48,15 +48,22 @@ export class Trade extends PlanetPlugin {
   async listTrade() {
     const raw = this.parseMsgPrefix()
     const m = /^(寄售|求购)(?:\s+(.+))?$/.exec(raw)
-    const kind = m?.[1] || '寄售'; const kw = (m?.[2] || '').trim()
+    const kind = m?.[1] || '寄售'
+    const arg = (m?.[2] || '').trim()
+    const pm = /^(\d+)(?:\s+(.+))?$/.exec(arg)
+    const kw = (pm ? (pm[2] || '') : arg).trim()
+    const pageNo = pm ? Number(pm[1]) : 1
     try {
       let items = kind === '寄售' ? await getConsignment() : await getWanted()
       if (kw) { const b = items.filter(i => (i.itemName || '').includes(kw)); items = b.length ? b : fuzzyFilter(items, kw, i => i.itemName || '') }
       if (!items.length) { await this.tradeReply(`${kind}${kw ? `「${kw}」` : ''}暂无数据。`); return true }
       const title = `星光小站 · ${kind}${kw ? ' · ' + kw : ''}`
-      const norm = items.map(i => ({ name: i.itemName, star: i.starCode || '-', author: i.authorName || '', count: i.count, price: i.price, note: i.note }))
-      const line = (it: any) => `${kind}：${it.name}${it.count ? ' ×' + it.count : ''}${it.price ? '  参考价 ' + it.price : ''}${it.note ? '  ' + it.note : ''}`
-      return this.replyTextForward(title, this.groupStarEntries(norm, line), '使用星空码访问星球即可')
+      const rows = items.map((i: any) => ({
+        name: `${i.itemName}${i.count ? ' ×' + i.count : ''}`,
+        meta: [i.starCode ? `星空码 ${i.starCode}` : '', i.authorName || '', i.price ? `参考价 ${i.price}` : ''].filter(Boolean).join(' · '),
+        img: resolveImg(i.itemName),
+      }))
+      return this.replyPaged(title, rows, { cols: 3, page: 100, pageNo, firstOnly: true, cmd: kind, banner: { kind: 'brand' }, enTitle: kind === '寄售' ? 'CONSIGNMENT' : 'WANTED' })
     } catch (e) { await this.tradeReply(`读取${kind}失败：${e?.message || e}`) }
     return true
   }
