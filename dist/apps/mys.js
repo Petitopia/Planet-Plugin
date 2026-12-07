@@ -6,7 +6,7 @@ import settings from '../lib/settings.js';
 import { clearMysBind, getActive, getMysBind, loadStore, saveStore, setMysBind } from '../lib/accountStore.js';
 import MysHygApi from '../lib/mysapi.js';
 import { HYG_GAME_ID, HYG_SIGN_ACT_ID } from '../lib/mysapi/api.js';
-import { HYG_GAME_KEY, loadNoteUser, readSelectedHygRole } from '../lib/sharedRole.js';
+import { HYG_GAME_KEY, loadNoteUser, readSelectedHygRole, supportsHygGameKey } from '../lib/sharedRole.js';
 registerHelpModule({
     id: 'mys',
     title: '米游社查询',
@@ -76,7 +76,7 @@ async function resolveSharedMysAccounts(e, targetQq) {
             return;
         const { uid, data } = role;
         const ownsUid = (mys) => {
-            const uids = mys?.getUids?.(HYG_GAME_KEY) || mys?.uids?.[HYG_GAME_KEY];
+            const uids = (supportsHygGameKey(mys) ? mys?.getUids?.(HYG_GAME_KEY) : null) || mys?.uids?.[HYG_GAME_KEY];
             return Array.isArray(uids) && uids.some(id => String(id) === uid);
         };
         const owner = (data?.ltuid && (mysUsers[data.ltuid] || Object.values(mysUsers).find((mys) => String(mys?.ltuid) === String(data.ltuid))))

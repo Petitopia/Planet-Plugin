@@ -918,3 +918,65 @@ test('Code merges holyfox API codes with local codes in parallel and redeems the
     setRedeemBatchDelayMs(6000)
   }
 })
+
+test('HygUserContext and p全部兑换 ignore genshin NoteUser when gameKey aliases pet to gs', async () => {
+  const qq = 777780
+  const gsUid = '261445476'
+  const hygUid = '100888999'
+  const ck = 'ltuid=378227999; cookie_token=gs_shared_ck'
+  const store = loadStore()
+  store[qq] = { active: hygUid, bindings: { [hygUid]: { uid: hygUid, gameName: '星布角色', starCode: 'STAR888' } } }
+  saveStore(store)
+
+  const genshinAliasedUser = {
+    gameKey: () => 'gs',
+    getGameDs: () => ({ uid: gsUid }),
+    getUid: () => gsUid,
+    getUidData: () => ({ ltuid: '378227999', nickname: '原神旅人' }),
+    mysUsers: {
+      '378227999': {
+        ltuid: '378227999',
+        ck,
+        gameKey: () => 'gs',
+        getUids: () => [gsUid],
+        uids: { gs: [gsUid] },
+      },
+    },
+  }
+
+  const redeemBodies = []
+  setRedeemBatchDelayMs(0)
+  setMysApiFactory((apiUid, cookie, opts) => new MysHygApi(apiUid, cookie, {
+    ...opts,
+    fetcher: async (url, init = {}) => {
+      if (url.includes('getUserGameRolesByCookie')) {
+        return {
+          retcode: 0,
+          data: { list: [{ game_uid: hygUid, region: 'prod_gf_cn', nickname: '星布角色', is_chosen: true }] },
+        }
+      }
+      if (url.includes('webExchangeCdkey')) {
+        redeemBodies.push(JSON.parse(init.body))
+        return { retcode: 0, message: 'OK', data: { msg: '兑换成功' } }
+      }
+      return { retcode: 0, message: 'OK', data: {} }
+    },
+  }))
+
+  try {
+    const ctx = await resolveHygUserContext({ user_id: qq, user: genshinAliasedUser }, String(qq))
+    assert.equal(ctx.ok, true)
+    assert.equal(ctx.uid, hygUid)
+    assert.notEqual(ctx.uid, gsUid)
+
+    const ev = createMockEvent({ msg: 'p全部兑换', user_id: qq, user: genshinAliasedUser })
+    await dispatchApp(Code, ev)
+    assert.ok(redeemBodies.length > 0)
+    assert.ok(redeemBodies.every(b => b.uid === hygUid))
+    assert.match(ev._renders[0].payload.subtitle, new RegExp(hygUid))
+    assert.doesNotMatch(ev._renders[0].payload.subtitle, new RegExp(gsUid))
+  } finally {
+    setMysApiFactory(null)
+    setRedeemBatchDelayMs(6000)
+  }
+})

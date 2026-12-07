@@ -1,5 +1,10 @@
 export const HYG_GAME_KEY = 'pet';
+export function supportsHygGameKey(target) {
+    return typeof target?.gameKey !== 'function' || target.gameKey(HYG_GAME_KEY) === HYG_GAME_KEY;
+}
 export function readSelectedHygRole(noteUser) {
+    if (!supportsHygGameKey(noteUser))
+        return null;
     const uid = String((typeof noteUser?.getGameDs === 'function'
         ? noteUser.getGameDs(HYG_GAME_KEY)?.uid
         : noteUser?.getUid?.(HYG_GAME_KEY)) || '').trim();
