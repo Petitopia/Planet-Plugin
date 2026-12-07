@@ -6,6 +6,7 @@ import { LocalAdapter } from './adapters/local.js';
 import { BuyanAdapter } from './adapters/buyan.js';
 import { miyousheAdapter } from './adapters/miyoushe.js';
 import { MockAdapter } from './adapters/mock.js';
+import { HolyfoxAdapter } from './adapters/holyfox.js';
 export class DataSourceManager {
     adapters = new Map();
     constructor() {
@@ -13,6 +14,7 @@ export class DataSourceManager {
         this.registerAdapter(new BugubookAdapter());
         this.registerAdapter(new LocalAdapter());
         this.registerAdapter(new BuyanAdapter());
+        this.registerAdapter(new HolyfoxAdapter());
         this.registerAdapter(miyousheAdapter);
         this.registerAdapter(new MockAdapter());
     }
@@ -105,41 +107,47 @@ export class DataSourceManager {
             error: errors.join('；') || `领域 ${domain} 暂无可用数据`,
         };
     }
-    async queryMerged(domain, fn, keyFn) {
-        const candidates = this.listSources(domain).filter(s => s.enabled);
+    async queryMerged(domain, fn, keyFn, mergeFn) {
+        const candidates = this.listSources(domain)
+            .filter(s => s.enabled)
+            .map(cfg => ({ cfg, adapter: this.adapters.get(cfg.id) }))
+            .filter((entry) => Boolean(entry.adapter));
         const seen = new Map();
         const usedSources = [];
         let primaryMeta = null;
         const errors = [];
-        for (const cfg of candidates) {
-            const adapter = this.adapters.get(cfg.id);
-            if (!adapter)
+        const settled = await Promise.allSettled(candidates.map(({ cfg, adapter }) => Promise.resolve(fn(adapter, { config: cfg }))));
+        for (let i = 0; i < candidates.length; i++) {
+            const { cfg } = candidates[i];
+            const result = settled[i];
+            if (result.status === 'rejected') {
+                errors.push(`${cfg.name}: ${result.reason?.message || '查询失败'}`);
                 continue;
-            try {
-                const list = await fn(adapter, { config: cfg });
-                if (!Array.isArray(list) || list.length === 0)
-                    continue;
-                if (!primaryMeta) {
-                    primaryMeta = {
-                        sourceId: cfg.id,
-                        sourceName: cfg.name,
-                        priority: cfg.priority,
-                        isMock: Boolean(cfg.isMock),
-                        fromCache: false,
-                        reserved: Boolean(cfg.reserved),
-                        fetchedAt: new Date().toISOString(),
-                    };
-                }
-                usedSources.push(`${cfg.name}(P${cfg.priority})`);
-                for (const item of list) {
-                    const key = keyFn(item);
-                    if (!seen.has(key)) {
-                        seen.set(key, item);
-                    }
-                }
             }
-            catch (err) {
-                errors.push(`${cfg.name}: ${err?.message || '查询失败'}`);
+            const list = result.value;
+            if (!Array.isArray(list) || list.length === 0)
+                continue;
+            if (!primaryMeta) {
+                primaryMeta = {
+                    sourceId: cfg.id,
+                    sourceName: cfg.name,
+                    priority: cfg.priority,
+                    isMock: Boolean(cfg.isMock),
+                    fromCache: false,
+                    reserved: Boolean(cfg.reserved),
+                    fetchedAt: new Date().toISOString(),
+                };
+            }
+            usedSources.push(`${cfg.name}(P${cfg.priority})`);
+            for (const item of list) {
+                const key = keyFn(item);
+                const existing = seen.get(key);
+                if (!existing) {
+                    seen.set(key, item);
+                }
+                else if (mergeFn) {
+                    seen.set(key, mergeFn(existing, item));
+                }
             }
         }
         const merged = [...seen.values()];

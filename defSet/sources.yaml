@@ -20,6 +20,19 @@ items:
       - planetShare
       - items
     description: 星光小站公开社区接口与缓存兜底（P0/P1 主动态源）
+  holyfox:
+    id: holyfox
+    name: Holyfox 兑换码库
+    enabled: true
+    priority: 82
+    baseUrl: https://petiti-planet.holyfox.net/api/codes
+    timeoutMs: 8000
+    cacheTtlSec: 300
+    reserved: false
+    isMock: false
+    domains:
+      - codes
+    description: Petit Planet 社区兑换码聚合接口（petiti-planet.holyfox.net）
   bugubook:
     id: bugubook
     name: 杏鲍菇手册
