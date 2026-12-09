@@ -4,6 +4,7 @@ import { registerHelpModule } from '../lib/helpRegistry.js';
 import { PlanetPlugin } from '../lib/plugin.js';
 import settings from '../lib/settings.js';
 import { sourceManager } from '../lib/sources/manager.js';
+import { readJson, writeJson } from '../lib/storage.js';
 registerHelpModule({
     id: 'community',
     title: '星谷社区',
@@ -19,6 +20,9 @@ registerHelpModule({
 });
 const pushedNewsIds = new Set();
 const NEWS_LIMIT = 3;
+const NEWS_STATE_FILE = 'news/subscribe-since.json';
+function readNewsSince() { return readJson(NEWS_STATE_FILE, {}); }
+function writeNewsSince(state) { writeJson(NEWS_STATE_FILE, state); }
 const KIND_META = {
     official: { label: '官方公告', badgeType: 'gold' },
     guide: { label: '精品攻略', badgeType: 'mint' },
@@ -140,11 +144,17 @@ export class News extends PlanetPlugin {
         const groups = settings.getConfig('subscribe').newsGroups || [];
         if (groups.includes(gid)) {
             settings.removeArrayleConfig('subscribe', 'newsGroups', gid);
+            const st = readNewsSince();
+            delete st[gid];
+            writeNewsSince(st);
             await this.reply('已关闭本群星布谷地资讯定时推送。');
         }
         else {
             settings.addArrayleConfig('subscribe', 'newsGroups', gid);
-            await this.reply('已开启本群星布谷地资讯定时推送（官方公告优先推送）。');
+            const st = readNewsSince();
+            st[gid] = new Date().toISOString();
+            writeNewsSince(st);
+            await this.reply('已开启本群星布谷地资讯定时推送（只推开启后的新资讯）。');
         }
         return true;
     }
@@ -152,26 +162,37 @@ export class News extends PlanetPlugin {
         const groups = settings.getConfig('subscribe').newsGroups || [];
         if (!groups.length || typeof Bot === 'undefined')
             return;
-        const res = await sourceManager.queryFirst('news', (adapter, ctx) => adapter.getNews?.(ctx, { kind: 'official', limit: 5 }));
-        const items = (res.data || []).sort((a, b) => (a.kind === 'official' ? -1 : b.kind === 'official' ? 1 : 0));
-        const fresh = items.find(n => !pushedNewsIds.has(n.id));
-        if (!fresh)
+        const res = await sourceManager.queryFirst('news', (adapter, ctx) => adapter.getNews?.(ctx, { kind: 'official', limit: 20 }));
+        const items = (res.data || []).filter((n) => n && n.publishedAt).sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
+        if (!items.length)
             return;
-        pushedNewsIds.add(fresh.id);
-        const text = [
-            `【星布谷地资讯推送 · ${fresh.origin}】`,
-            fresh.title,
-            fresh.summary,
-            `原文链接：${fresh.url}`,
-        ].join('\n');
-        const msg = fresh.cover && typeof segment !== 'undefined' ? [segment.image(fresh.cover), text] : text;
-        for (const gid of groups) {
+        const state = readNewsSince();
+        let changed = false;
+        for (const rawGid of groups) {
+            const gid = String(rawGid);
+            let since = state[gid];
+            if (!since) {
+                state[gid] = new Date().toISOString();
+                changed = true;
+                continue;
+            }
+            const sinceMs = new Date(since).getTime();
+            const fresh = items.filter((n) => !pushedNewsIds.has(n.id) && new Date(n.publishedAt).getTime() > sinceMs);
+            if (!fresh.length)
+                continue;
+            const latest = fresh[0];
+            pushedNewsIds.add(latest.id);
+            const text = [`【星布谷地资讯推送 · ${latest.origin}】`, latest.title, latest.summary, `原文链接：${latest.url}`].join('\n');
+            const msg = latest.cover && typeof segment !== 'undefined' ? [segment.image(latest.cover), text] : text;
             try {
-                await Bot.pickGroup(Number(gid) || gid)?.sendMsg(msg);
+                await Bot.pickGroup(Number(rawGid) || rawGid)?.sendMsg(msg);
             }
-            catch {
-            }
+            catch { }
+            state[gid] = latest.publishedAt;
+            changed = true;
         }
+        if (changed)
+            writeNewsSince(state);
     }
 }
 //# sourceMappingURL=news.js.map
