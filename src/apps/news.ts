@@ -21,6 +21,7 @@ registerHelpModule({
 })
 
 const pushedNewsIds = new Set<string>()
+const NEWS_LIMIT = 3
 
 const KIND_META: Record<string, { label: string; badgeType: 'gold' | 'mint' | 'blue' }> = {
   official: { label: '官方公告', badgeType: 'gold' },
@@ -95,9 +96,9 @@ export class News extends PlanetPlugin {
   async queryNews() {
     const queryOpts = this.resolveQueryOptions()
     const res = await sourceManager.queryFirst('news', (adapter, ctx) =>
-      adapter.getNews?.(ctx, { kind: queryOpts.kind, limit: 6 })
+      adapter.getNews?.(ctx, { kind: queryOpts.kind, limit: NEWS_LIMIT })
     )
-    const list = (res.data || []).slice(0, 6)
+    const list = [...new Map((res.data || []).map((n: any) => [n.id || n.url || n.title, n])).values()].slice(0, NEWS_LIMIT)
     if (!list.length) {
       await this.reply('暂未获取到最新资讯，请稍后再试。')
       return true
