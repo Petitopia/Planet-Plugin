@@ -5,6 +5,13 @@ import { registerHelpModule } from '../lib/helpRegistry.js'
 import { PlanetPlugin } from '../lib/plugin.js'
 import settings from '../lib/settings.js'
 import { loadStore, saveStore } from '../lib/accountStore.js'
+import { resolveSharedHygContext } from '../lib/sharedRole.js'
+
+const genshinSwitchHint = '发送「，uid」查看星布 UID 列表，再用「，uid1」切换（把 1 换成对应序号，不是 UID）。'
+const genshinDeleteHint = '发送「，uid」查看星布 UID 列表，再用「，删除uid1」删除手动绑定的 UID（把 1 换成对应序号，不是 UID）。通过 CK 绑定的 UID 不能单独删除。'
+const genshinStarCodeHint = uid => `使用「，绑定星空码 ${uid} <星空码>」绑定或更新星空码（8 位数字或大写英文字母）。`
+const genshinDeleteStarCodeHint = uid => `只删除星空码可用「，删除星空码 ${uid}」；通过 CK 绑定的星空码不能单独删除。`
+const genshinBindHint = (uid, supportsStarCode) => `使用「，绑定uid ${uid}」绑定星布 UID。${supportsStarCode ? genshinStarCodeHint(uid) : ''}`
 
 registerHelpModule({
   id: 'account',
@@ -14,7 +21,7 @@ registerHelpModule({
   items: [
     { title: '绑定游戏信息', desc: '绑定游戏名 + UID + 星空码；同一 QQ 可绑定多个账号', commands: ['绑定 <游戏名> <UID> <星空码>'] },
     { title: '更新游戏信息', desc: '更新指定 UID 的游戏名与星空码', commands: ['更新 <游戏名> <UID> <星空码>'] },
-    { title: '切换当前账号', desc: '在已绑定的多个账号间切换当前使用的账号', commands: ['切换 <UID>'] },
+    { title: '切换当前账号', desc: '切换 Planet 本地账号；使用 genshin 星布角色时请用「，uid」查看切换方式', commands: ['切换 <UID>'] },
     { title: '查看绑定信息', desc: '查看本人或 @他人 的绑定账号列表与当前账号', commands: ['我的', '绑定信息', '绑定信息 @某人'] },
     { title: '解除绑定', desc: '解除当前账号绑定；可用「解绑 <UID>」解除指定账号', commands: ['解绑', '解绑 <UID>'] },
   ],
@@ -43,20 +50,34 @@ export class Account extends PlanetPlugin {
     const raw = this.parseMsgPrefix()
     const m = /^绑定\s+(.+?)\s+(\d{6,12})\s+([A-Za-z0-9]{4,16})$/.exec(raw)
     if (!m) { await this.reply('用法：p绑定 <游戏名> <UID> <星空码>\n例：p绑定 云果 100000001 XBGD1234'); return true }
-    return this.upsert(m[1], m[2], m[3], '绑定')
+    const [, gameName, uid, starCode] = m
+    const { supported, supportsStarCode, identity } = await resolveSharedHygContext(this.e, String(this.e.user_id))
+    const hint = supported ? genshinBindHint(uid, supportsStarCode) : ''
+    if (identity) {
+      const fallback = supportsStarCode ? '' : `\n此 genshin 版本不支持星空码绑定，可用「p更新 <游戏名> ${uid} <星空码>」补填 Planet 本地星空码。`
+      await this.reply(`当前使用 genshin 的星布 UID ${identity.uid}，请在 genshin 管理星布绑定。\n${hint}${fallback}`)
+      return true
+    }
+    return this.upsert(gameName, uid, starCode, '绑定', hint)
   }
 
   async updateGame() {
     const raw = this.parseMsgPrefix()
     const m = /^更新\s+(.+?)\s+(\d{6,12})\s+([A-Za-z0-9]{4,16})$/.exec(raw)
     if (!m) { await this.reply('用法：p更新 <游戏名> <UID> <星空码>'); return true }
-    const store = loadStore()
+    const [, gameName, uid, starCode] = m
     const qq = String(this.e.user_id)
-    const existed = store[qq]?.bindings?.[m[2]]
-    return this.upsert(m[1], m[2], m[3], existed ? '更新' : '绑定')
+    const { supportsStarCode, identity } = await resolveSharedHygContext(this.e, qq)
+    const hint = supportsStarCode ? genshinStarCodeHint(uid) : ''
+    if (identity && supportsStarCode) {
+      await this.reply(`星空码优先在 genshin 管理。${hint}`)
+      return true
+    }
+    const existed = loadStore()[qq]?.bindings?.[uid]
+    return this.upsert(gameName, uid, starCode, existed ? '更新' : '绑定', hint)
   }
 
-  async upsert(gameName, uid, starCode, actionLabel) {
+  async upsert(gameName, uid, starCode, actionLabel, bindHint = '') {
     const qq = String(this.e.user_id)
     const store = loadStore()
     const now = new Date().toISOString()
@@ -73,6 +94,7 @@ export class Account extends PlanetPlugin {
     const fallback = [
       `【${actionLabel}成功】`, `游戏名：${entry.bindings[uid].gameName}`, `UID：${uid}`,
       `星空码：${entry.bindings[uid].starCode}`, `当前账号：${uid}（共 ${total} 个绑定）`,
+      ...(bindHint ? [bindHint] : []),
     ].join('\n')
     return this.replyRender('card/index.html', {
       enTitle: 'PLANET ACCOUNT', title: `账号${actionLabel}成功`,
@@ -82,7 +104,7 @@ export class Account extends PlanetPlugin {
         { label: '星空码', value: entry.bindings[uid].starCode }, { label: '当前账号', value: `${uid}（共 ${total} 个）` },
         { label: '更新时间', value: formatTime(now) },
       ] }],
-      notice: '绑定后即可使用 p商店 发布 / p寄售 发布 / p求购 发布 / p菜价 发布 等功能。',
+      notice: bindHint || '绑定后即可使用 p商店 发布 / p寄售 发布 / p求购 发布 / p菜价 发布 等功能。',
     }, fallback)
   }
 
@@ -90,56 +112,84 @@ export class Account extends PlanetPlugin {
     const raw = this.parseMsgPrefix()
     const m = /^切换\s+(\d{6,12})$/.exec(raw)
     if (!m) return true
-    const uid = m[1]; const qq = String(this.e.user_id); const store = loadStore(); const entry = store[qq]
+    const uid = m[1]; const qq = String(this.e.user_id)
+    const { supported, identity } = await resolveSharedHygContext(this.e, qq)
+    if (identity) {
+      await this.reply(`当前使用 genshin 的星布 UID ${identity.uid}，p切换 不会改变这个角色。\n${genshinSwitchHint}`)
+      return true
+    }
+    const store = loadStore(); const entry = store[qq]
+    const hint = supported ? `\n如需在 genshin 中管理星布角色，可用「，绑定uid ${uid}」绑定。${genshinSwitchHint}` : ''
     if (!entry?.bindings?.[uid]) {
       const list = entry ? Object.keys(entry.bindings) : []
-      await this.reply(list.length ? `你未绑定 UID ${uid}。已绑定：${list.join('、')}` : '你还没有绑定任何账号，请先 p绑定 <游戏名> <UID> <星空码>')
+      const message = list.length ? `你未绑定 UID ${uid}。已绑定：${list.join('、')}` : '你还没有绑定任何账号，请先 p绑定 <游戏名> <UID> <星空码>'
+      await this.reply(message + hint)
       return true
     }
     entry.active = uid; saveStore(store)
     const b = entry.bindings[uid]
-    await this.reply(`已切换到「${b.gameName}」(UID ${uid})，星空码 ${b.starCode || '未填'}。`)
+    await this.reply(`已切换到「${b.gameName}」(UID ${uid})，星空码 ${b.starCode || '未填'}。${hint}`)
     return true
   }
 
   async unbind() {
     const raw = this.parseMsgPrefix()
     const m = /^解绑(?:\s+(\d{6,12}))?$/.exec(raw)
-    const qq = String(this.e.user_id); const store = loadStore(); const entry = store[qq]
-    if (!entry || !Object.keys(entry.bindings || {}).length) { await this.reply('你当前没有绑定任何账号，无需解绑。'); return true }
+    const qq = String(this.e.user_id)
+    const { supported, supportsStarCode, identity } = await resolveSharedHygContext(this.e, qq)
+    if (identity) {
+      const codeHint = supportsStarCode ? `\n${genshinDeleteStarCodeHint(m?.[1] || identity.uid)}` : ''
+      await this.reply(`当前使用 genshin 的星布 UID ${identity.uid}，请在 genshin 删除 UID。\n${genshinDeleteHint}${codeHint}`)
+      return true
+    }
+    const hint = supported ? `\n如需删除 genshin 的星布 UID，${genshinDeleteHint}` : ''
+    const store = loadStore(); const entry = store[qq]
+    if (!entry || !Object.keys(entry.bindings || {}).length) { await this.reply(`你当前没有绑定任何账号，无需解绑。${hint}`); return true }
     const target = m?.[1] || entry.active
-    if (!entry.bindings[target]) { await this.reply(`未找到 UID ${target} 的绑定，已绑定：${Object.keys(entry.bindings).join('、')}`); return true }
+    if (!entry.bindings[target]) { await this.reply(`未找到 UID ${target} 的绑定，已绑定：${Object.keys(entry.bindings).join('、')}${hint}`); return true }
     const removed = entry.bindings[target]; delete entry.bindings[target]
     const remain = Object.keys(entry.bindings)
     if (remain.length) { if (entry.active === target) entry.active = remain[0]; store[qq] = entry } else delete store[qq]
     saveStore(store)
-    await this.reply(`已解绑「${removed.gameName}」(UID ${target})。${remain.length ? `当前账号：${remain[0]}` : '已无绑定账号。'}`)
+    await this.reply(`已解绑「${removed.gameName}」(UID ${target})。${remain.length ? `当前账号：${remain[0]}` : '已无绑定账号。'}${hint}`)
     return true
   }
 
   async myInfo() {
     const target = await this.resolveTargetQq()
     if (!target.ok) return true
+    const shared = target.isOther ? null : await resolveSharedHygContext(this.e, target.qq)
+    const sharedNotice = shared?.identity
+      ? `当前使用 genshin 的星布 UID ${shared.identity.uid}。${genshinSwitchHint}`
+      : shared?.supported ? `如需切换 genshin 的星布角色，${genshinSwitchHint}` : ''
     const store = loadStore(); const entry = store[target.qq]
     if (!entry || !Object.keys(entry.bindings || {}).length) {
-      await this.reply(target.isOther ? `对方（${target.qq}）尚未绑定星布谷地账号。` : '你尚未绑定账号。发送「p绑定 <游戏名> <UID> <星空码>」即可绑定。')
+      const message = target.isOther
+        ? `对方（${target.qq}）尚未绑定星布谷地账号。`
+        : shared?.identity
+          ? '你尚未在 Planet 本地绑定账号。'
+          : '你尚未在 Planet 本地绑定账号。发送「p绑定 <游戏名> <UID> <星空码>」即可绑定。'
+      await this.reply(sharedNotice ? `${sharedNotice}\n${message}` : message)
       return true
     }
     const active = entry.bindings[entry.active]
     const rows = Object.values(entry.bindings).map((b: any) => ({
       label: `${b.uid === entry.active ? '★ ' : ''}${b.gameName}`, value: `UID ${b.uid} · 星空码 ${b.starCode || '未填'}`,
     }))
+    const localSwitchHint = !shared?.identity && rows.length > 1 ? '可用 p切换 <UID> 切换 Planet 本地账号。' : ''
+    const notice = [sharedNotice, localSwitchHint].filter(Boolean).join(' ')
     const fallback = [
       `【${target.isOther ? '他人' : '我的'}绑定信息】`, `QQ：${target.qq}`,
-      `当前账号：${active ? `${active.gameName} (${active.uid})` : '无'}`, `星空码：${active?.starCode || '未绑定'}`,
+      `本地当前账号：${active ? `${active.gameName} (${active.uid})` : '无'}`, `本地星空码：${active?.starCode || '未绑定'}`,
       `共 ${rows.length} 个绑定：`,
       ...Object.values(entry.bindings).map((b: any) => `  ${b.uid === entry.active ? '★' : '·'} ${b.gameName} / ${b.uid} / ${b.starCode || '-'}`),
+      ...(notice ? [notice] : []),
     ].join('\n')
     return this.replyRender('card/index.html', {
       enTitle: 'PROFILE', title: target.isOther ? '星友账号信息' : '我的账号信息',
       subtitle: active ? `${active.gameName} · UID ${active.uid}` : '未绑定', sourceLabel: '本地数据存储',
       sections: [{ title: `已绑定账号（${rows.length}）`, badge: '★ 当前', badgeType: 'mint', rows }],
-      notice: rows.length > 1 ? '可用 p切换 <UID> 切换当前账号' : undefined,
+      notice: notice || undefined,
     }, fallback)
   }
 }
