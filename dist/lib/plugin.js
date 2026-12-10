@@ -5,7 +5,7 @@ import { pluginName, resourcesPath } from './path.js';
 import settings from './settings.js';
 import version from './version.js';
 import { getActive, getEntry } from './accountStore.js';
-import { resolveSharedHygIdentity } from './sharedRole.js';
+import { resolveSharedHygContext } from './sharedRole.js';
 import { PlanetButtons, appendButtons } from './buttons.js';
 export class PlanetPlugin extends plugin {
     parseMsgPrefix() {
@@ -32,17 +32,27 @@ export class PlanetPlugin extends plugin {
     }
     async requireBind({ requireStarCode = true } = {}) {
         const qq = String(this.e?.user_id || '');
-        const shared = qq ? await resolveSharedHygIdentity(this.e, qq) : null;
+        const context = qq ? await resolveSharedHygContext(this.e, qq) : null;
+        const shared = context?.identity;
         const entry = qq ? getEntry(qq) : null;
         const candidate = entry?.bindings?.[shared?.uid || entry?.active];
         const local = shared && String(candidate?.uid || '') !== shared.uid ? null : candidate;
         const uid = shared?.uid || String(local?.uid || '');
-        const starCode = String(local?.starCode || '').trim();
+        const starCode = shared?.starCode || String(local?.starCode || '').trim();
         if (shared && requireStarCode && !starCode) {
-            await this.reply(`云崽当前星布谷地角色 UID ${uid} 未绑定星空码，请为这个角色补绑：\np绑定 <游戏名> ${uid} <星空码>`);
+            const command = context?.supportsStarCode
+                ? `，绑定星空码 ${uid} <星空码>`
+                : `p更新 <游戏名> ${uid} <星空码>`;
+            await this.reply(`云崽当前星布谷地角色 UID ${uid} 未绑定星空码，请为这个角色补绑：\n${command}`);
             return null;
         }
         if (!uid || (requireStarCode && !starCode)) {
+            if (context?.supportsStarCode) {
+                await this.reply(requireStarCode
+                    ? '请优先在 genshin 绑定星布谷地角色和星空码：\n，绑定uid <UID>\n，绑定星空码 <UID> <星空码>\n也可使用「p绑定 <游戏名> <UID> <星空码>」建立 Planet 本地绑定。'
+                    : '加入组队需先绑定星布谷地 UID，请使用「，绑定uid <UID>」，或用「p绑定 <游戏名> <UID> <星空码>」建立 Planet 本地绑定。');
+                return null;
+            }
             await this.reply(requireStarCode
                 ? '发布/提交类功能需先绑定账号（游戏名 + UID + 星空码），请发送：\np绑定 <游戏名> <UID> <星空码>\n例：p绑定 云果 1000001 XBGD1234'
                 : '加入组队需先绑定星布谷地 UID，请在云崽绑定角色，或发送「p绑定 <游戏名> <UID> <星空码>」。');

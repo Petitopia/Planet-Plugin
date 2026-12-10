@@ -167,6 +167,95 @@ test('F1 Account bind, update, switch, myInfo, query.others enforcement, and unb
   assert.match(eUnbind._replies[0], /已解绑/)
 })
 
+test('account switching points to genshin UID commands only when star roles are supported', async () => {
+  const user_id = 111112
+  const uid = '1000003'
+  const otherUid = '1000004'
+  const event = (msg, user) => createMockEvent({ msg, user_id, user })
+  await dispatchApp(Account, event(`p绑定 本地一 ${uid} LOCAL001`))
+  await dispatchApp(Account, event(`p绑定 本地二 ${otherUid} LOCAL002`))
+
+  const shared = { gameKey: game => game, getGameDs: () => ({ uid: '1000005' }) }
+  const bind = event(`p绑定 星布角色 ${uid} NEWCODE1`, shared)
+  await dispatchApp(Account, bind)
+  assert.match(bind._replies[0], /，绑定uid 1000003/)
+  assert.equal(loadStore()[user_id].bindings[uid].starCode, 'LOCAL001')
+
+  const remove = event(`p解绑 ${uid}`, shared)
+  await dispatchApp(Account, remove)
+  assert.match(remove._replies[0], /，uid.*，删除uid1/)
+  assert.equal(loadStore()[user_id].bindings[uid].starCode, 'LOCAL001')
+
+  const redirect = event(`p切换 ${uid}`, shared)
+  await dispatchApp(Account, redirect)
+  assert.match(redirect._replies[0], /1000005.*不会改变/)
+  assert.match(redirect._replies[0], /，uid.*，uid1/)
+  assert.equal(loadStore()[user_id].active, otherUid)
+
+  const info = event('p我的', shared)
+  await dispatchApp(Account, info)
+  assert.match(info._renders[0].payload.notice, /，uid1/)
+  assert.doesNotMatch(info._renders[0].payload.notice, /p切换/)
+
+  const noRole = { ...shared, getGameDs: () => ({ uid: '' }) }
+  const localUid = '1000006'
+  const localBind = event(`p绑定 本地三 ${localUid} LOCAL003`, noRole)
+  await dispatchApp(Account, localBind)
+  assert.match(localBind._renders[0].payload.notice, /，绑定uid 1000006/)
+  assert.equal(loadStore()[user_id].bindings[localUid].starCode, 'LOCAL003')
+  const localRemove = event(`p解绑 ${localUid}`, noRole)
+  await dispatchApp(Account, localRemove)
+  assert.match(localRemove._replies[0], /已解绑.*1000006/)
+  assert.match(localRemove._replies[0], /，删除uid1/)
+  assert.equal(loadStore()[user_id].bindings[localUid], undefined)
+
+  const empty = event(`p切换 ${uid}`, noRole)
+  await dispatchApp(Account, empty)
+  assert.match(empty._replies[0], /已切换到/)
+  assert.match(empty._replies[0], /，绑定uid 1000003/)
+  assert.equal(loadStore()[user_id].active, uid)
+
+  const legacy = event(`p切换 ${otherUid}`, { ...shared, gameKey: () => 'gs' })
+  await dispatchApp(Account, legacy)
+  assert.match(legacy._replies[0], /已切换到/)
+  assert.doesNotMatch(legacy._replies[0], /，uid|genshin/)
+  assert.equal(loadStore()[user_id].active, otherUid)
+})
+
+test('star code management prefers genshin and keeps local updates for older versions or no shared UID', async () => {
+  const user_id = 111113
+  const uid = '1000007'
+  const event = (msg, user) => createMockEvent({ msg, user_id, user })
+  await dispatchApp(Account, event(`p绑定 本地 ${uid} LOCAL001`))
+
+  const legacy = { gameKey: game => game, getGameDs: () => ({ uid }) }
+  const unexpectedWrite = () => assert.fail('Planet must not write to genshin directly')
+  const shared = { ...legacy, setPetStarCode: unexpectedWrite, deletePetStarCode: unexpectedWrite }
+  for (const command of ['绑定', '更新']) {
+    const redirected = event(`p${command} 星布角色 ${uid} NEWCODE1`, shared)
+    await dispatchApp(Account, redirected)
+    assert.match(redirected._replies[0], /，绑定星空码 1000007 <星空码>/)
+    assert.doesNotMatch(redirected._replies[0], /NEWCODE1/)
+    assert.equal(loadStore()[user_id].bindings[uid].starCode, 'LOCAL001')
+  }
+
+  const remove = event(`p解绑 ${uid}`, shared)
+  await dispatchApp(Account, remove)
+  assert.match(remove._replies[0], /，删除星空码 1000007/)
+  assert.equal(loadStore()[user_id].bindings[uid].starCode, 'LOCAL001')
+
+  const oldUpdate = event(`p更新 本地 ${uid} LOCAL002`, legacy)
+  await dispatchApp(Account, oldUpdate)
+  assert.equal(loadStore()[user_id].bindings[uid].starCode, 'LOCAL002')
+  assert.doesNotMatch(oldUpdate._renders[0].payload.notice, /，绑定星空码/)
+
+  const noRole = { ...shared, getGameDs: () => ({ uid: '' }) }
+  const localUpdate = event(`p更新 本地 ${uid} LOCAL003`, noRole)
+  await dispatchApp(Account, localUpdate)
+  assert.equal(loadStore()[user_id].bindings[uid].starCode, 'LOCAL003')
+  assert.match(localUpdate._renders[0].payload.notice, /，绑定星空码 1000007/)
+})
+
 test('F2 Recipe searches by dish name, ingredient reverse lookup, and handles miss', async () => {
   const eName = createMockEvent({ msg: 'p菜谱 和煦花果茶' })
   await dispatchApp(Recipe, eName)
@@ -218,9 +307,14 @@ test('community actions use the selected genshin UID and only its own star code'
   const store = loadStore()
   store[qq] = { active: otherUid, bindings: { [otherUid]: { uid: otherUid, gameName: 'Other', starCode: 'OTHERCODE' } } }
   saveStore(store)
+  let sharedStarCode = '  '
   const user = {
     getGameDs: game => { assert.equal(game, 'pet'); return { uid } },
-    getUidData: () => ({ type: 'reg', nickname: 'Selected' }),
+    getUidData: (selectedUid, game) => {
+      assert.equal(selectedUid, uid)
+      assert.equal(game, 'pet')
+      return { type: 'reg', nickname: 'Selected', starCode: sharedStarCode }
+    },
   }
   const event = msg => createMockEvent({ msg, user_id: qq, user })
   const requests = []
@@ -237,21 +331,34 @@ test('community actions use the selected genshin UID and only its own star code'
 
     const blocked = event('p商店 发布 竹笋')
     await dispatchApp(Shop, blocked)
-    assert.match(blocked._replies[0], new RegExp(`p绑定 <游戏名> ${uid} <星空码>`))
+    assert.match(blocked._replies[0], new RegExp(`p更新 <游戏名> ${uid} <星空码>`))
+    const supported = createMockEvent({ msg: 'p商店 发布 竹笋', user_id: qq, user: {
+      ...user, setPetStarCode() {}, deletePetStarCode() {},
+    } })
+    await dispatchApp(Shop, supported)
+    assert.match(supported._replies[0], new RegExp(`，绑定星空码 ${uid} <星空码>`))
+    assert.doesNotMatch(supported._replies[0], /p更新/)
     assert.equal(requests.length, 0)
+
+    sharedStarCode = ' GSCODE01 '
+    await dispatchApp(Shop, event('p商店 发布 竹笋'))
+    assert.deepEqual(requests.shift()?.body, { starCode: 'GSCODE01', authorUid: uid, authorName: 'Selected', itemName: '竹笋' })
 
     const updated = loadStore()
     updated[qq].bindings[uid] = { uid, gameName: 'Local Name', starCode: 'OWNCODE1' }
     saveStore(updated)
-    await dispatchApp(Shop, event('p商店 发布 竹笋'))
-    assert.deepEqual(requests.shift()?.body, { starCode: 'OWNCODE1', authorUid: uid, authorName: 'Selected', itemName: '竹笋' })
 
     await dispatchApp(Team, event('p组队 发布 啊咪啦牌 一起钓鱼 4 12/31 20:00'))
     const publish = requests.shift()?.body
     assert.equal(publish?.uid, uid)
-    assert.equal(publish?.starCode, 'OWNCODE1')
+    assert.equal(publish?.starCode, 'GSCODE01')
     assert.equal(publish?.nickname, 'Selected')
+
+    sharedStarCode = ''
+    await dispatchApp(Shop, event('p商店 发布 竹笋'))
+    assert.deepEqual(requests.shift()?.body, { starCode: 'OWNCODE1', authorUid: uid, authorName: 'Selected', itemName: '竹笋' })
     assert.equal(loadStore()[qq].active, otherUid)
+    assert.equal(loadStore()[qq].bindings[uid].starCode, 'OWNCODE1')
   } finally {
     globalThis.fetch = previousFetch
   }
@@ -801,6 +908,139 @@ test('MysQuery and both redeem commands prefer the selected genshin role and its
   } finally {
     setMysApiFactory(null)
     setRedeemBatchDelayMs(6000)
+  }
+})
+
+test('a selected manual genshin UID constrains Cookie fallback, even when Planet active UID differs', async () => {
+  const qq = 777781
+  const uid = '100999997'
+  const otherUid = '100999998'
+  const ck = 'ltuid=345679; cookie_token=local'
+  const store = loadStore()
+  store[qq] = { active: otherUid, bindings: { [otherUid]: { uid: otherUid } }, mys: { cookie: ck } }
+  saveStore(store)
+  const event = { user_id: qq, user: {
+    gameKey: game => game,
+    getGameDs: () => ({ uid }),
+    getUidData: () => ({ type: 'reg' }),
+  } }
+  let owned = false
+  const requests = []
+  setMysApiFactory((apiUid, cookie, opts) => new MysHygApi(apiUid, cookie, {
+    ...opts,
+    fetcher: async url => {
+      requests.push({ apiUid, cookie, url })
+      assert.match(url, /getUserGameRolesByCookie/)
+      return { retcode: 0, data: { list: [
+        { game_uid: otherUid, is_chosen: true },
+        ...(owned ? [{ game_uid: uid, region: 'prod_gf_cn' }] : []),
+      ] } }
+    },
+  }))
+  try {
+    assert.equal((await resolveHygUserContext(event, String(qq))).ok, false)
+    const sign = createMockEvent({ ...event, msg: 'p签到' })
+    await dispatchApp(MysQuery, sign)
+    assert.match(sign._replies[0], new RegExp(`UID ${uid}.*Cookie`))
+    owned = true
+    const ctx = await resolveHygUserContext(event, String(qq))
+    assert.equal(ctx.ok, true)
+    assert.equal(ctx.uid, uid)
+    assert.equal(ctx.cookie, ck)
+    assert.ok(requests.every(r => r.apiUid === uid && r.cookie === ck))
+  } finally {
+    setMysApiFactory(null)
+  }
+})
+
+test('Planet Cookie binding preserves old credentials on errors, distinguishes empty roles, and discovers global roles', async () => {
+  const qq = 777782
+  const oldCookie = 'ltuid=345680; cookie_token=old'
+  const newCookie = 'ltuid=345681; cookie_token=new'
+  const store = loadStore()
+  store[qq] = { active: '', bindings: {}, mys: { cookie: oldCookie, region: 'prod_gf_cn' } }
+  saveStore(store)
+  let mode = 'error'
+  const probes = []
+  setMysApiFactory((uid, cookie, opts) => ({
+    server: opts.server,
+    async getUserGameRoles() {
+      probes.push(opts.server)
+      if (mode === 'error') {
+        if (opts.server === 'prod_gf_cn') throw new Error('upstream failure')
+        return { retcode: -100, data: { list: [] } }
+      }
+      const list = mode === 'global' && opts.server !== 'prod_gf_cn'
+        ? [{ game_uid: '800999996', region: 'prod_official_asia', is_chosen: true }] : []
+      return { retcode: 0, data: { list } }
+    },
+  }))
+  const bind = async () => {
+    const e = createMockEvent({ msg: `p绑定ck ${newCookie}`, user_id: qq, isGroup: false })
+    await dispatchApp(MysQuery, e)
+    return e
+  }
+  try {
+    const failed = await bind()
+    assert.match(failed._replies[0], /未修改原有绑定/)
+    assert.equal(loadStore()[qq].mys.cookie, oldCookie)
+    mode = 'empty'
+    const empty = await bind()
+    assert.match(JSON.stringify(empty._renders[0].payload), /未检测到星布谷地角色/)
+    assert.equal(loadStore()[qq].mys.cookie, newCookie)
+    assert.equal(loadStore()[qq].mys.region, undefined)
+
+    mode = 'global'
+    probes.length = 0
+    const ctx = await resolveHygUserContext({ user_id: qq, user: { gameKey: () => 'gs' } }, String(qq))
+    assert.equal(ctx.ok, true)
+    assert.equal(ctx.uid, '800999996')
+    assert.deepEqual(probes, ['prod_gf_cn', 'prod_official_asia'])
+    await bind()
+    assert.equal(loadStore()[qq].active, '800999996')
+  } finally {
+    setMysApiFactory(null)
+  }
+})
+
+test('third-party profiles use the target binding, while explicit public lookup stays unauthenticated', async () => {
+  const qq = 777783
+  const target = 777784
+  const uid = '100999995'
+  const ck = 'ltuid=345682; cookie_token=target'
+  const store = loadStore()
+  store[target] = { active: uid, bindings: { [uid]: { uid } }, mys: { cookie: ck } }
+  saveStore(store)
+  const calls = []
+  setMysApiFactory((apiUid, cookie) => {
+    calls.push({ apiUid, cookie })
+    return {
+      async getBbsUserFullInfo(id) {
+        assert.equal(id, '345682')
+        return { data: { user_info: { nickname: '公开昵称' } } }
+      },
+      async getUserGameRoles() {
+        return { retcode: 0, data: { list: [{ game_uid: uid, nickname: '目标角色' }] } }
+      },
+      async getGameRecordCard() { return { data: { list: [] } } },
+      async getHygIndex() { return {} },
+      async getHygRoleBasicInfo() { return {} },
+    }
+  })
+  try {
+    const at = createMockEvent({ msg: 'p资料', user_id: qq, at: target, isMaster: true, user: {
+      gameKey() { assert.fail('must not resolve the sender’s role for a third-party lookup') },
+    } })
+    await dispatchApp(MysQuery, at)
+    assert.equal(at._renders[0].payload.role.uid, uid)
+    assert.ok(calls.length && calls.every(c => c.apiUid === uid && c.cookie === ck))
+    calls.length = 0
+    const explicit = createMockEvent({ msg: 'p资料 345682', user_id: qq })
+    await dispatchApp(MysQuery, explicit)
+    assert.deepEqual(calls, [{ apiUid: '0', cookie: '' }])
+    assert.equal(explicit._renders[0].payload.sourceLabel, '米游社公开资料')
+  } finally {
+    setMysApiFactory(null)
   }
 })
 

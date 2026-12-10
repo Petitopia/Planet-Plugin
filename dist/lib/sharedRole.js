@@ -23,11 +23,21 @@ export async function loadNoteUser(qq) {
         return null;
     }
 }
+export async function resolveSharedHygContext(e, qq) {
+    const eventUser = String(e?.user_id || '') === qq ? e?.user : null;
+    const eventRole = readSelectedHygRole(eventUser);
+    const noteUser = eventRole ? null : await loadNoteUser(qq);
+    const role = eventRole || readSelectedHygRole(noteUser);
+    const supported = Boolean(role) || [eventUser, noteUser].some(user => typeof user?.gameKey === 'function' && supportsHygGameKey(user));
+    const identity = role ? {
+        uid: role.uid,
+        gameName: String(role.data?.nickname || '').trim(),
+        starCode: String(role.data?.starCode || '').trim(),
+    } : null;
+    const supportsStarCode = [eventUser, noteUser].some(user => supportsHygGameKey(user) && typeof user?.setPetStarCode === 'function' && typeof user?.deletePetStarCode === 'function');
+    return { supported, supportsStarCode, identity };
+}
 export async function resolveSharedHygIdentity(e, qq) {
-    const eventRole = String(e?.user_id || '') === qq ? readSelectedHygRole(e?.user) : null;
-    const role = eventRole || readSelectedHygRole(await loadNoteUser(qq));
-    if (!role)
-        return null;
-    return { uid: role.uid, gameName: String(role.data?.nickname || '').trim() };
+    return (await resolveSharedHygContext(e, qq)).identity;
 }
 //# sourceMappingURL=sharedRole.js.map

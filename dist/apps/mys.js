@@ -5,7 +5,7 @@ import { PlanetPlugin } from '../lib/plugin.js';
 import settings from '../lib/settings.js';
 import { clearMysBind, getActive, getMysBind, loadStore, saveStore, setMysBind } from '../lib/accountStore.js';
 import MysHygApi from '../lib/mysapi.js';
-import { HYG_GAME_ID, HYG_SIGN_ACT_ID } from '../lib/mysapi/api.js';
+import { HYG_GAME_ID, HYG_SERVER_CN, HYG_SIGN_ACT_ID } from '../lib/mysapi/api.js';
 import { HYG_GAME_KEY, loadNoteUser, readSelectedHygRole, supportsHygGameKey } from '../lib/sharedRole.js';
 registerHelpModule({
     id: 'mys',
@@ -20,7 +20,7 @@ registerHelpModule({
         },
         {
             title: '米游社资料与战绩',
-            desc: '查询本人/@他人已绑定账号或指定米游社 UID/昵称的星布谷地资料',
+            desc: '查询本人或 @他人的已绑定星布谷地战绩，也可通过米游社 UID/昵称查询公开资料',
             commands: ['资料', '米游社资料 <UID/昵称>', '战绩', '名片'],
         },
         {
@@ -51,6 +51,14 @@ function fromMysUser(mys) {
 function getRoles(res) {
     return Array.isArray(res?.data?.list) ? res.data.list.filter((role) => role?.game_uid) : [];
 }
+const roleProbeServers = [HYG_SERVER_CN, 'prod_official_asia'];
+async function fetchVerifiedRoles(api) {
+    const res = await api.getUserGameRoles(true);
+    if (res?.retcode !== 0 || !Array.isArray(res?.data?.list)) {
+        throw new Error('无法验证米游社角色列表');
+    }
+    return getRoles(res);
+}
 async function resolveSharedMysAccounts(e, targetQq) {
     const selfQq = String(e?.user_id || '');
     const out = [];
@@ -65,6 +73,7 @@ async function resolveSharedMysAccounts(e, targetQq) {
         out.push(item);
     };
     let selected = null;
+    let selectedRole = null;
     const collectFromNoteUser = (noteUser) => {
         const mysUsers = noteUser?.mysUsers || {};
         for (const mys of Object.values(mysUsers))
@@ -72,8 +81,9 @@ async function resolveSharedMysAccounts(e, targetQq) {
         if (!noteUser || selected)
             return;
         const role = readSelectedHygRole(noteUser);
-        if (!role)
+        if (!role || (selectedRole && selectedRole.uid !== role.uid))
             return;
+        selectedRole ||= role;
         const { uid, data } = role;
         const ownsUid = (mys) => {
             const uids = (supportsHygGameKey(mys) ? mys?.getUids?.(HYG_GAME_KEY) : null) || mys?.uids?.[HYG_GAME_KEY];
@@ -112,11 +122,12 @@ async function resolveSharedMysAccounts(e, targetQq) {
         catch {
         }
     }
-    return { selected, sharedCks: out };
+    return { selected, selectedRole, sharedCks: out };
 }
 export async function resolveHygUserContext(e, qq) {
-    const { selected, sharedCks } = await resolveSharedMysAccounts(e, qq);
+    const { selected, selectedRole, sharedCks } = await resolveSharedMysAccounts(e, qq);
     const active = getActive(qq);
+    const requiredUid = String(selectedRole?.uid || selected?.uid || '').trim();
     const activeUid = String(active?.uid || '');
     const makeContext = (ck, uid, region, gameName, role) => {
         const api = createMysApi(uid, ck.cookie, { device: ck.device, server: region });
@@ -128,21 +139,31 @@ export async function resolveHygUserContext(e, qq) {
     const local = getMysBind(qq);
     const localCk = local?.cookie ? { cookie: local.cookie, mysUid: local.mysUid || MysHygApi.getLtuid(local.cookie) } : null;
     const candidates = localCk ? [localCk, ...sharedCks.filter(ck => ck.cookie !== localCk.cookie)] : sharedCks;
+    const targetUid = requiredUid || activeUid;
+    const targetRegion = requiredUid
+        ? selectedRole?.data?.region || selectedRole?.data?.server || (requiredUid === activeUid ? active?.region : undefined)
+        : active?.region;
     for (const ck of candidates) {
-        const localCandidate = ck === localCk;
-        const probe = createMysApi(activeUid || '0', ck.cookie, { device: ck.device, server: active?.region || (localCandidate ? local?.region : undefined) });
-        const roles = getRoles(await probe.getUserGameRoles(true).catch(() => null));
-        const role = activeUid
-            ? roles.find(r => String(r.game_uid) === activeUid)
-            : roles.find(r => r.is_chosen) || roles[0];
-        if (role)
-            return makeContext(ck, String(role.game_uid), role.region || probe.server, role.nickname, role);
+        const servers = targetUid ? [targetRegion] : [...new Set([
+                ...(ck === localCk && local?.region ? [local.region] : []), ...roleProbeServers,
+            ])];
+        for (const server of servers) {
+            const probe = createMysApi(targetUid || '0', ck.cookie, { device: ck.device, server });
+            const roles = await fetchVerifiedRoles(probe).catch(() => []);
+            const role = targetUid
+                ? roles.find(r => String(r.game_uid) === targetUid)
+                : roles.find(r => r.is_chosen) || roles[0];
+            if (role)
+                return makeContext(ck, String(role.game_uid), role.region || probe.server, role.nickname, role);
+        }
     }
     return {
         ok: false,
-        reason: !candidates.length
-            ? '未检测到米游社 Cookie。请先通过云崽通用绑定（如 #扫码登录 / #绑定cookie），或私聊发送「p绑定ck <Cookie>」。'
-            : '未能确认米游社 Cookie 对应的星布谷地角色。请检查云崽的星布谷地绑定，或私聊重新发送「p绑定ck <Cookie>」。',
+        reason: targetUid
+            ? `未找到可用于星布谷地 UID ${targetUid} 的 Cookie。请私聊发送「p绑定ck <Cookie>」，绑定拥有该角色的账号。`
+            : !candidates.length
+                ? '未检测到米游社 Cookie。请私聊发送「p绑定ck <Cookie>」；仅有星布角色时，旧版 genshin 的通用绑定可能不支持。'
+                : '未能确认米游社 Cookie 对应的星布谷地角色。请私聊重新发送「p绑定ck <Cookie>」。',
     };
 }
 export class MysQuery extends PlanetPlugin {
@@ -175,22 +196,31 @@ export class MysQuery extends PlanetPlugin {
             return true;
         }
         const qq = String(this.e.user_id);
-        const api = createApi('0', cookie);
         let roles = [];
-        let roleErr = '';
-        try {
-            const res = await api.getUserGameRoles(true);
-            roles = Array.isArray(res?.data?.list) ? res.data.list : [];
+        let verified = false;
+        let verifiedServer = '';
+        for (const server of roleProbeServers) {
+            try {
+                roles = await fetchVerifiedRoles(createApi('0', cookie, { server }));
+                verified = true;
+                if (roles.length) {
+                    verifiedServer = server;
+                    break;
+                }
+            }
+            catch {
+            }
         }
-        catch (err) {
-            roleErr = err?.message || String(err);
+        if (!verified) {
+            await this.reply('无法验证米游社 Cookie，未修改原有绑定。请检查 Cookie 是否有效，或稍后私聊重试。');
+            return true;
         }
         const chosen = roles.find((r) => r?.is_chosen) || roles[0];
         setMysBind(qq, {
             cookie,
             mysUid: ltuid,
-            ...(chosen?.region ? { region: String(chosen.region) } : {}),
-            ...(chosen?.level != null ? { level: Number(chosen.level) } : {}),
+            region: chosen ? String(chosen.region || verifiedServer) : undefined,
+            level: chosen?.level != null ? Number(chosen.level) : undefined,
         });
         if (roles.length) {
             const store = loadStore();
@@ -206,7 +236,7 @@ export class MysQuery extends PlanetPlugin {
                     uid,
                     starCode: prev?.starCode || '',
                     nickname: prev?.nickname || this.e?.sender?.card || this.e?.sender?.nickname || '',
-                    region: String(r?.region || ''),
+                    region: String(r?.region || verifiedServer),
                     regionName: String(r?.region_name || ''),
                     level: Number(r?.level ?? 0),
                     boundAt: prev?.boundAt || now,
@@ -229,14 +259,15 @@ export class MysQuery extends PlanetPlugin {
                 : [
                     {
                         label: '角色同步',
-                        value: roleErr ? `暂未获取到角色（${roleErr}）` : '暂未检测到星布谷地角色（可在米游社绑定后再试）',
+                        value: 'Cookie 已保存，但未检测到星布谷地角色。',
                     },
                 ]),
             { label: '绑定时间', value: formatTime(new Date()) },
         ];
-        const notice = this.e?.isGroup
-            ? '出于账号安全考虑，建议撤回刚才在群内发送的 Cookie 消息，后续请优先私聊绑定。'
-            : 'Cookie 绑定成功！现在可以使用 p资料 / p战绩 / p签到。';
+        const notice = [
+            chosen ? '现在可以使用 p资料 / p战绩 / p签到。' : '请先在米游社或 HoYoLAB 绑定星布谷地角色，再试用资料、签到或兑换功能。',
+            ...(this.e?.isGroup ? ['出于账号安全考虑，建议撤回群内的 Cookie 消息，后续请优先私聊绑定。'] : []),
+        ].join('\n');
         const fallback = [
             '【米游社 Cookie 绑定成功】',
             ...rows.map(r => `${r.label}：${r.value}`),
@@ -247,7 +278,7 @@ export class MysQuery extends PlanetPlugin {
             title: '米游社账号绑定成功',
             subtitle: chosen ? `${chosen.nickname} · UID ${chosen.game_uid}` : `米游社 UID ${ltuid}`,
             sourceLabel: '米游社 API',
-            sections: [{ title: '绑定详情', badge: '已验证', badgeType: 'mint', rows }],
+            sections: [{ title: '绑定详情', badge: chosen ? '已同步角色' : '未检测到角色', badgeType: 'mint', rows }],
             notice,
         }, fallback);
     }
@@ -304,7 +335,7 @@ export class MysQuery extends PlanetPlugin {
             const ctx = await resolveHygUserContext(this.e, target.qq);
             if (!ctx.ok) {
                 await this.reply(target.isOther
-                    ? `未能确认对方的星布谷地绑定，可使用「p资料 <米游社UID>」查询公开资料。`
+                    ? '未能确认对方的星布谷地绑定，可使用「p资料 <米游社UID或昵称>」查询公开资料。'
                     : ctx.reason);
                 return true;
             }
@@ -415,7 +446,7 @@ export class MysQuery extends PlanetPlugin {
             categoryStats,
             cardStats,
             notice: !cookie
-                ? '提示：当前未检测到米游社 Cookie，绑定后可查看游戏战绩名片。'
+                ? '这里只展示米游社公开资料；查看本人游戏战绩请发送「p资料」。'
                 : !hasAnyCardData
                     ? '提示：暂未获取到战绩名片数据，可能是米游社未公开战绩展示。'
                     : undefined,
