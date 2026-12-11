@@ -16,7 +16,8 @@
     "check": "tsc --noEmit",
     "test": "node --test --test-concurrency=1 tests/*.test.mjs",
     "lint": "eslint --no-error-on-unmatched-pattern \"src/**/*.ts\" \"src/**/*.js\"",
-    "lint:fix": "eslint --no-error-on-unmatched-pattern \"src/**/*.ts\" \"src/**/*.js\" --fix"
+    "lint:fix": "eslint --no-error-on-unmatched-pattern \"src/**/*.ts\" \"src/**/*.js\" --fix",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "imports": {
     "#interface": "./src/@types/interface.d.ts"

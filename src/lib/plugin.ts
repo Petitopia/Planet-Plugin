@@ -198,7 +198,7 @@ export class PlanetPlugin extends plugin {
   async replyGroupedPages(
     title: string,
     groups: { label: string; items: { name: string; img?: string | null }[] }[],
-    opts: { pageNo: number; cmd: string; enTitle: string; keyword?: string }
+    opts: { pageNo: number; cmd: string; enTitle: string; keyword?: string; extraActions?: { text: string; command: string }[] }
   ): Promise<boolean> {
     const pageSize = 100
     const total = groups.reduce((sum, group) => sum + group.items.length, 0)

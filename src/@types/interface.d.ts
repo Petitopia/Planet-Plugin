@@ -187,7 +187,7 @@ export namespace Planet {
     aliases: string[]
     category: string
     source: string
-    verified: boolean | 'official' | 'beta' | 'unverified'
+    verified: boolean | 'official' | 'beta' | 'community' | 'unverified'
     updatedAt: string
   }
 
