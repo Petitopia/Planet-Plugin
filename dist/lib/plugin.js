@@ -236,6 +236,31 @@ export class PlanetPlugin extends plugin {
             banner: { kind: 'brand' },
         }, fallback, buttons.quickActions(actions));
     }
+    async replyShopShare(title, items, opts) {
+        const PAGE = 60;
+        const total = items.length;
+        if (!total) {
+            await this.reply('暂无商品');
+            return true;
+        }
+        const pages = Math.max(1, Math.ceil(total / PAGE));
+        const pageNo = Math.min(Math.max(1, Number(opts.pageNo) || 1), pages);
+        const slice = items.slice((pageNo - 1) * PAGE, pageNo * PAGE);
+        const command = (p) => `${opts.cmd} ${p}${opts.keyword ? ` ${opts.keyword}` : ''}`;
+        const pageHint = pages > 1 ? `翻页指令：p${command('<页码>')}（第 ${pageNo}/${pages} 页）` : '';
+        const buttons = new PlanetButtons(this.e);
+        const actions = [];
+        if (pageNo > 1)
+            actions.push({ text: '上一页', command: command(pageNo - 1) });
+        if (pageNo < pages)
+            actions.push({ text: '下一页', command: command(pageNo + 1) });
+        const fallback = [`【${title}】共 ${total} 种商品（第 ${pageNo}/${pages} 页）`, ...slice.map((x) => `${x.name}  ${(x.codes || []).join('  ')}`)].join('\n');
+        return this.replyRender('shopshare/index.html', {
+            enTitle: 'GLENN SHOP · SHARE ALL', title,
+            subtitle: pages > 1 ? `第 ${pageNo}/${pages} 页 · 共 ${total} 种商品` : `共 ${total} 种商品`,
+            items: slice, foot: `按商品名排序 · 每个商品下为星空码${pageHint ? ' ｜ ' + pageHint : ''}`,
+        }, fallback, buttons.quickActions(actions));
+    }
     async replyTextForward(title, entries, tip, showCount = true) {
         const e = this.e;
         const uid = String(e?.user_id || '');

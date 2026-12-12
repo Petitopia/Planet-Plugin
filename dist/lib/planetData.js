@@ -44,6 +44,23 @@ export function getImg(name) {
         return null;
     return 'file://' + abs.replace(/\\/g, '/');
 }
+let gametaMap = null;
+function gametaCatalog() {
+    if (gametaMap)
+        return gametaMap;
+    try {
+        const p = path.join(resourcesPath, 'data', 'gameta-items.json');
+        gametaMap = fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : {};
+    }
+    catch {
+        gametaMap = {};
+    }
+    return gametaMap;
+}
+export function gametaImg(name) {
+    const id = gametaCatalog()[name];
+    return id ? `https://gameta.gg/petit-planet/_ipx/q_80&fit_inside&s_128x128/planets/i/${id}.webp` : null;
+}
 export function imgFile(f) {
     if (!f)
         return null;

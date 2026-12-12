@@ -5,14 +5,14 @@ import { registerHelpModule } from '../lib/helpRegistry.js';
 import { PlanetPlugin } from '../lib/plugin.js';
 import settings from '../lib/settings.js';
 import { getShopItems, getFeaturedFlowers, publishShop } from '../lib/siteApi.js';
-import { resolveImg } from '../lib/planetData.js';
+import { resolveImg, gametaImg } from '../lib/planetData.js';
 registerHelpModule({
     id: 'trade',
     title: '星谷交易',
     icon: '💰',
     priority: 30,
     items: [
-        { title: '格连商店', desc: '默认按星空码分组出图（去重），支持按商品名筛选和翻页', commands: ['商店', '商店 <商品名>', '商店 <页码> [商品名]', '商店 小栖地相关'] },
+        { title: '格连商店', desc: '按商品名整理分享图，支持按商品名筛选和翻页', commands: ['商店', '商店 <商品名>', '商店 <页码> [商品名]', '商店 小栖地相关'] },
         { title: '商店详细', desc: '查看未去重的完整商品数据（图片，可分页）', commands: ['商店 详细', '商店 详细 <页码>'] },
         { title: '发布商品', desc: '把商品发布到星光小站，可一次发多个（商品名用空格分隔，需绑定账号）', commands: ['商店 发布 <商品名1> <商品名2> …'] },
         { title: '特色花卉种子', desc: '查看/筛选星光小站特色花卉种子数据', commands: ['花卉种子', '花卉种子 <花卉名>'] },
@@ -88,36 +88,24 @@ export class Shop extends PlanetPlugin {
             await this.tradeReply(kw ? `格连商店暂无「${kw}」相关商品。` : '格连商店暂无已发布商品。');
             return true;
         }
-        const byLabel = new Map();
+        const byName = new Map();
         for (const item of items) {
             const name = String(item.itemName || '').trim();
-            const star = String(item.starCode || '');
-            const validStar = /^[A-Za-z0-9]{4,20}$/.test(star);
-            if (!name || (!kw && !validStar))
+            const code = String(item.starCode || '').trim();
+            if (!name || !/^(?=.*[A-Z])[A-Z0-9]{8}$/.test(code))
                 continue;
-            const label = validStar ? `星空码 ${star}` : item.authorUid ? `UID ${item.authorUid}` : '未提供有效星空码';
-            const group = byLabel.get(label) || [];
-            group.push({ name, createdAt: String(item.createdAt || ''), img: resolveImg(name) });
-            byLabel.set(label, group);
+            if (!byName.has(name))
+                byName.set(name, new Set());
+            byName.get(name).add(code);
         }
-        const ranked = [...byLabel.entries()].map(([label, arr]) => {
-            arr.sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
-            return { label, arr, count: arr.length, firstAt: arr[0]?.createdAt || '' };
-        }).sort((a, b) => (a.firstAt || '').localeCompare(b.firstAt || '') || b.count - a.count || a.label.localeCompare(b.label));
-        const seen = new Set();
-        const groups = [];
-        for (const g of ranked) {
-            const kept = [];
-            for (const it of g.arr) {
-                if (seen.has(it.name))
-                    continue;
-                seen.add(it.name);
-                kept.push({ name: it.name, img: it.img });
-            }
-            if (kept.length)
-                groups.push({ label: g.label, items: kept });
+        const list = [...byName.entries()]
+            .map(([name, set]) => ({ name, img: gametaImg(name) || resolveImg(name), codes: [...set].slice(0, 3) }))
+            .sort((a, b) => a.name.localeCompare(b.name, 'zh'));
+        if (!list.length) {
+            await this.tradeReply(kw ? `格连商店暂无「${kw}」相关商品。` : '格连商店暂无有效商品数据。');
+            return true;
         }
-        return this.replyShopBoard(title, groups, { pageNo: Number(page?.[1] || 1), cmd: '商店', enTitle: 'GLENN SHOP', keyword: kw, deduped: true, detailHint: '指令：p商店 详细 查看未去重完整数据' });
+        return this.replyShopShare(title, list, { pageNo: Number(page?.[1] || 1), cmd: '商店', keyword: kw });
     }
     async detailed() {
         const raw = this.parseMsgPrefix();
