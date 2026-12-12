@@ -42,6 +42,22 @@ export function getImg(name: string): string | null {
   return 'file://' + abs.replace(/\\/g, '/')
 }
 
+
+let gametaMap: any = null
+function gametaCatalog() {
+  if (gametaMap) return gametaMap
+  try {
+    const p = path.join(resourcesPath, 'data', 'gameta-items.json')
+    gametaMap = fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : {}
+  } catch { gametaMap = {} }
+  return gametaMap
+}
+/** 名称 -> gameta 缩略图（远程 URL）；无则 null */
+export function gametaImg(name: string): string | null {
+  const id = gametaCatalog()[name]
+  return id ? `https://gameta.gg/petit-planet/_ipx/q_80&fit_inside&s_128x128/planets/i/${id}.webp` : null
+}
+
 export function imgFile(f: string): string | null {
   if (!f) return null
   const p = path.join(IMG_DIR, f)
