@@ -167,6 +167,44 @@ test('F1 Account bind, update, switch, myInfo, query.others enforcement, and unb
   assert.match(eUnbind._replies[0], /已解绑/)
 })
 
+test('optional game names stay scoped to the UID and community posts use nicknames before UID', async () => {
+  const user_id = 111114
+  const uid = '100000001'
+  const event = msg => createMockEvent({ msg, user_id, card: '群名片', nickname: 'QQ昵称' })
+  const bind = event(`p绑定 ${uid} ab12cd34`)
+  await dispatchApp(Account, bind)
+  assert.equal(bind._renders[0].payload.subtitle, `UID ${uid}`)
+  const current = () => loadStore()[user_id].bindings[uid]
+  assert.equal(current().gameName, '')
+  assert.equal(current().starCode, 'AB12CD34')
+  const shop = new Shop()
+  shop.e = event('p商店 发布 竹笋')
+  shop.e.sender.card = '当前群名片'
+  assert.equal((await shop.requireBind()).gameName, '群名片')
+  const store = loadStore()
+  store[user_id].bindings[uid].nickname = ''
+  saveStore(store)
+  assert.equal((await shop.requireBind()).gameName, '当前群名片')
+  shop.e.sender.card = '  '
+  assert.equal((await shop.requireBind()).gameName, 'QQ昵称')
+  shop.e.sender.nickname = ''
+  assert.equal((await shop.requireBind()).gameName, `UID ${uid}`)
+  assert.equal(current().gameName, '')
+
+  await dispatchApp(Account, event(`p更新 云 果 ${uid} STAR0001`))
+  assert.equal((await shop.requireBind()).gameName, '云 果')
+  await dispatchApp(Account, event('p绑定 100000002 STAR0002'))
+  assert.equal(loadStore()[user_id].bindings['100000002'].gameName, '')
+  await dispatchApp(Account, event(`p更新 ${uid} star0003`))
+  assert.equal(current().gameName, '云 果')
+  assert.equal(current().starCode, 'STAR0003')
+  await dispatchApp(Account, event(`p绑定 ${uid} STAR0004`))
+  assert.equal(current().gameName, '云 果')
+  assert.equal(await dispatchApp(Account, event('p更新')), false)
+  assert.equal(await dispatchApp(Account, event(`p绑定 ${uid}`)), false)
+  assert.equal(await dispatchApp(Account, event('p绑定ck test')), false)
+})
+
 test('account switching points to genshin UID commands only when star roles are supported', async () => {
   const user_id = 111112
   const uid = '1000003'
@@ -313,7 +351,7 @@ test('community actions use the selected genshin UID and only its own star code'
     getUidData: (selectedUid, game) => {
       assert.equal(selectedUid, uid)
       assert.equal(game, 'pet')
-      return { type: 'reg', nickname: 'Selected', starCode: sharedStarCode }
+      return { type: 'reg', get nickname() { assert.fail('Do not read genshin nicknames') }, starCode: sharedStarCode }
     },
   }
   const event = msg => createMockEvent({ msg, user_id: qq, user })
@@ -327,11 +365,11 @@ test('community actions use the selected genshin UID and only its own star code'
     const join = event('p组队 加入 1')
     await dispatchApp(Team, join)
     assert.match(join._replies[0], /已加入/)
-    assert.deepEqual(requests.shift(), { path: '/api/team-up/t1/join', body: { uid, nickname: 'Selected' } })
+    assert.deepEqual(requests.shift(), { path: '/api/team-up/t1/join', body: { uid, nickname: join.sender.card } })
 
     const blocked = event('p商店 发布 竹笋')
     await dispatchApp(Shop, blocked)
-    assert.match(blocked._replies[0], new RegExp(`p更新 <游戏名> ${uid} <星空码>`))
+    assert.match(blocked._replies[0], new RegExp(`p更新 ${uid} <星空码>`))
     const supported = createMockEvent({ msg: 'p商店 发布 竹笋', user_id: qq, user: {
       ...user, setPetStarCode() {}, deletePetStarCode() {},
     } })
@@ -342,7 +380,7 @@ test('community actions use the selected genshin UID and only its own star code'
 
     sharedStarCode = ' GSCODE01 '
     await dispatchApp(Shop, event('p商店 发布 竹笋'))
-    assert.deepEqual(requests.shift()?.body, { starCode: 'GSCODE01', authorUid: uid, authorName: 'Selected', itemName: '竹笋' })
+    assert.deepEqual(requests.shift()?.body, { starCode: 'GSCODE01', authorUid: uid, authorName: join.sender.card, itemName: '竹笋' })
 
     const updated = loadStore()
     updated[qq].bindings[uid] = { uid, gameName: 'Local Name', starCode: 'OWNCODE1' }
@@ -352,11 +390,11 @@ test('community actions use the selected genshin UID and only its own star code'
     const publish = requests.shift()?.body
     assert.equal(publish?.uid, uid)
     assert.equal(publish?.starCode, 'GSCODE01')
-    assert.equal(publish?.nickname, 'Selected')
+    assert.equal(publish?.nickname, 'Local Name')
 
     sharedStarCode = ''
     await dispatchApp(Shop, event('p商店 发布 竹笋'))
-    assert.deepEqual(requests.shift()?.body, { starCode: 'OWNCODE1', authorUid: uid, authorName: 'Selected', itemName: '竹笋' })
+    assert.deepEqual(requests.shift()?.body, { starCode: 'OWNCODE1', authorUid: uid, authorName: 'Local Name', itemName: '竹笋' })
     assert.equal(loadStore()[qq].active, otherUid)
     assert.equal(loadStore()[qq].bindings[uid].starCode, 'OWNCODE1')
   } finally {
@@ -864,7 +902,11 @@ test('MysQuery and both redeem commands prefer the selected genshin role and its
     user_id: qq,
     user: {
       getGameDs: game => { assert.equal(game, 'pet'); return { uid } },
-      getUidData: (id, game) => { assert.equal(id, uid); assert.equal(game, 'pet'); return { ltuid: '234567' } },
+      getUidData: (id, game) => {
+        assert.equal(id, uid)
+        assert.equal(game, 'pet')
+        return { ltuid: '234567', get nickname() { assert.fail('Do not read genshin nicknames') } }
+      },
       mysUsers: {
         123456: { ck: wrongCk, uids: { pet: [localUid] } },
         234567: { ck: owningCk, device, uids: { pet: [uid] } },

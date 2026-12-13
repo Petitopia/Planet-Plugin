@@ -88,7 +88,7 @@ async function resolveSharedMysAccounts(e: any, targetQq: string) {
     out.push(item)
   }
 
-  let selected: (ResolvedYunzaiCk & { uid: string; region?: string; gameName?: string }) | null = null
+  let selected: (ResolvedYunzaiCk & { uid: string; region?: string }) | null = null
   let selectedRole: { uid: string; data?: any } | null = null
   const collectFromNoteUser = (noteUser: any) => {
     const mysUsers = noteUser?.mysUsers || {}
@@ -106,7 +106,7 @@ async function resolveSharedMysAccounts(e: any, targetQq: string) {
     const owner = (data?.ltuid && (mysUsers[data.ltuid] || Object.values(mysUsers).find((mys: any) => String(mys?.ltuid) === String(data.ltuid))))
       || Object.values(mysUsers).find(ownsUid)
     const ck = fromMysUser(owner)
-    if (ck) selected = { ...ck, uid, region: data?.region || data?.server, gameName: data?.nickname }
+    if (ck) selected = { ...ck, uid, region: data?.region || data?.server }
   }
 
   if (targetQq === selfQq) collectFromNoteUser(e?.user)
@@ -170,7 +170,7 @@ export async function resolveHygUserContext(e: any, qq: string): Promise<HygUser
   }
 
   if (selected) {
-    return makeContext(selected, selected.uid, selected.region || (selected.uid === activeUid ? active?.region : undefined), selected.gameName)
+    return makeContext(selected, selected.uid, selected.region || (selected.uid === activeUid ? active?.region : undefined))
   }
 
   const local = getMysBind(qq)
