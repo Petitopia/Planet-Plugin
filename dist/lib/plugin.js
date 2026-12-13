@@ -258,7 +258,7 @@ export class PlanetPlugin extends plugin {
         return this.replyRender('shopshare/index.html', {
             enTitle: 'GLENN SHOP · SHARE ALL', title,
             subtitle: pages > 1 ? `第 ${pageNo}/${pages} 页 · 共 ${total} 种商品` : `共 ${total} 种商品`,
-            items: slice, foot: `按商品名排序 · 每个商品下为星空码${pageHint ? ' ｜ ' + pageHint : ''}`,
+            items: slice, banner: { kind: 'brand' }, foot: `按商品名排序 · 每个商品下为星空码${pageHint ? ' ｜ ' + pageHint : ''}`,
         }, fallback, buttons.quickActions(actions));
     }
     async replyTextForward(title, entries, tip, showCount = true) {
