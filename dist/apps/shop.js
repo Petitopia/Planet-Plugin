@@ -74,7 +74,7 @@ export class Shop extends PlanetPlugin {
         let title = '格连商店';
         let items;
         try {
-            items = await getShopItems();
+            items = await getShopItems(kw);
             if (kw) {
                 const matches = items.filter(i => (i.itemName || '').includes(kw));
                 items = matches.length ? matches : fuzzyFilter(items, kw, i => i.itemName || '');
