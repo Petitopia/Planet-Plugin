@@ -42,24 +42,25 @@ export class PlanetPlugin extends plugin {
         if (shared && requireStarCode && !starCode) {
             const command = context?.supportsStarCode
                 ? `，绑定星空码 ${uid} <星空码>`
-                : `p更新 <游戏名> ${uid} <星空码>`;
+                : `p更新 ${uid} <星空码>`;
             await this.reply(`云崽当前星布谷地角色 UID ${uid} 未绑定星空码，请为这个角色补绑：\n${command}`);
             return null;
         }
         if (!uid || (requireStarCode && !starCode)) {
             if (context?.supportsStarCode) {
                 await this.reply(requireStarCode
-                    ? '请优先在 genshin 绑定星布谷地角色和星空码：\n，绑定uid <UID>\n，绑定星空码 <UID> <星空码>\n也可使用「p绑定 <游戏名> <UID> <星空码>」建立 Planet 本地绑定。'
-                    : '加入组队需先绑定星布谷地 UID，请使用「，绑定uid <UID>」，或用「p绑定 <游戏名> <UID> <星空码>」建立 Planet 本地绑定。');
+                    ? '请优先在 genshin 绑定星布谷地角色和星空码：\n，绑定uid <UID>\n，绑定星空码 <UID> <星空码>\n也可使用「p绑定 <UID> <星空码>」建立 Planet 本地绑定。'
+                    : '加入组队需先绑定星布谷地 UID，请使用「，绑定uid <UID>」，或用「p绑定 <UID> <星空码>」建立 Planet 本地绑定。');
                 return null;
             }
             await this.reply(requireStarCode
-                ? '发布/提交类功能需先绑定账号（游戏名 + UID + 星空码），请发送：\np绑定 <游戏名> <UID> <星空码>\n例：p绑定 云果 1000001 XBGD1234'
-                : '加入组队需先绑定星布谷地 UID，请在云崽绑定角色，或发送「p绑定 <游戏名> <UID> <星空码>」。');
+                ? '发布/提交类功能需先绑定账号（UID + 星空码），请发送：\np绑定 <UID> <星空码>\n例：p绑定 100000001 XBGD1234'
+                : '加入组队需先绑定星布谷地 UID，请在云崽绑定角色，或发送「p绑定 <UID> <星空码>」。');
             return null;
         }
-        const nickname = local?.nickname || this.e?.sender?.card || this.e?.sender?.nickname || '';
-        return { uid, starCode, gameName: shared?.gameName || local?.gameName || nickname || `UID ${uid}`, nickname };
+        const nickname = local?.nickname?.trim() || this.e?.sender?.card?.trim() || this.e?.sender?.nickname?.trim() || '';
+        const gameName = local?.gameName?.trim() || nickname || `UID ${uid}`;
+        return { uid, starCode, gameName, nickname };
     }
     extractImages() {
         const urls = [];

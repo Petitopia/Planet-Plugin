@@ -18,7 +18,7 @@ export function migrate(raw) {
             active: key,
             bindings: {
                 [key]: {
-                    gameName: e.gameName || e.nickname || '',
+                    gameName: e.gameName || '',
                     uid,
                     starCode: e.starCode || '',
                     nickname: e.nickname || '',

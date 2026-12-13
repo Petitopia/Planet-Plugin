@@ -93,7 +93,7 @@ async function resolveSharedMysAccounts(e, targetQq) {
             || Object.values(mysUsers).find(ownsUid);
         const ck = fromMysUser(owner);
         if (ck)
-            selected = { ...ck, uid, region: data?.region || data?.server, gameName: data?.nickname };
+            selected = { ...ck, uid, region: data?.region || data?.server };
     };
     if (targetQq === selfQq)
         collectFromNoteUser(e?.user);
@@ -134,7 +134,7 @@ export async function resolveHygUserContext(e, qq) {
         return { ok: true, ...ck, uid, region: api.server, gameName: gameName || (activeUid === uid ? active?.gameName : '') || '', api, role };
     };
     if (selected) {
-        return makeContext(selected, selected.uid, selected.region || (selected.uid === activeUid ? active?.region : undefined), selected.gameName);
+        return makeContext(selected, selected.uid, selected.region || (selected.uid === activeUid ? active?.region : undefined));
     }
     const local = getMysBind(qq);
     const localCk = local?.cookie ? { cookie: local.cookie, mysUid: local.mysUid || MysHygApi.getLtuid(local.cookie) } : null;

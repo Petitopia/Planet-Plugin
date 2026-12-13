@@ -31,7 +31,6 @@ export async function resolveSharedHygContext(e, qq) {
     const supported = Boolean(role) || [eventUser, noteUser].some(user => typeof user?.gameKey === 'function' && supportsHygGameKey(user));
     const identity = role ? {
         uid: role.uid,
-        gameName: String(role.data?.nickname || '').trim(),
         starCode: String(role.data?.starCode || '').trim(),
     } : null;
     const supportsStarCode = [eventUser, noteUser].some(user => supportsHygGameKey(user) && typeof user?.setPetStarCode === 'function' && typeof user?.deletePetStarCode === 'function');
