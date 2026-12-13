@@ -121,7 +121,11 @@ export class Reminder extends PlanetPlugin {
     const lines = tops.length
       ? tops.map((c) => {
           const max = maxOf(c)
-          const codes = [...new Set(byCrop[c].filter((x: any) => x.price === max && x.code).map((x: any) => x.code))]
+          const codes: string[] = []
+          for (const x of [...byCrop[c]].filter((x: any) => x.code).sort((a: any, b: any) => b.price - a.price)) {
+            if (!codes.includes(x.code)) codes.push(x.code)
+            if (codes.length >= 10) break
+          }
           return `${c} 最高 ${max}${codes.length ? `（星空码 ${codes.join('、')}）` : ''}`
         })
       : ['（今日暂无菜价数据，刷新后可查看）']

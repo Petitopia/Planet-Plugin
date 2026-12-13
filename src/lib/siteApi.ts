@@ -25,12 +25,14 @@ async function post(p, body, timeoutMs = 12000) {
 const num = v => (v == null || v === '' ? null : Number(v))
 
 // ---------- 读 ----------
-export async function getShopItems() {
+export async function getShopItems(search = '') {
   const items = []
   const seenCursors = new Set()
   let cursor = ''
-  for (let page = 0; page < 30; page++) {
-    const d = await get(`/shop/shop/items?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
+  const sq = search ? `&search=${encodeURIComponent(search)}` : ''
+  const maxPages = search ? 200 : 50
+  for (let page = 0; page < maxPages; page++) {
+    const d = await get(`/shop/shop/items?limit=100${sq}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
     items.push(...(d.items || []))
     if (!d.hasMore || !d.nextCursor || seenCursors.has(d.nextCursor)) break
     cursor = d.nextCursor
