@@ -60,7 +60,7 @@ export class Trade extends PlanetPlugin {
         const kw = (pm ? (pm[2] || '') : arg).trim();
         const pageNo = pm ? Number(pm[1]) : 1;
         try {
-            let items = kind === '寄售' ? await getConsignment() : await getWanted();
+            let items = kind === '寄售' ? await getConsignment(kw) : await getWanted(kw);
             if (kw) {
                 const b = items.filter(i => (i.itemName || '').includes(kw));
                 items = b.length ? b : fuzzyFilter(items, kw, i => i.itemName || '');
