@@ -45,18 +45,18 @@ export class Shop extends PlanetPlugin {
     if (!names.length) return true
     const bind = await this.requireBind(); if (!bind) return true
     const ok: string[] = []
-    const fail: string[] = []
+    const failReasons = new Map<string, string>()
     for (const name of names) {
       try { await publishShop(bind, name); ok.push(name) }
-      catch (e) { fail.push(`${name}（${e?.message || e}）`) }
+      catch (e) { failReasons.set(name, e?.message || String(e)) }
     }
-    const lines = [`格连商店发布完成：成功 ${ok.length} 件${fail.length ? `，失败 ${fail.length} 件` : ''}`]
-    if (ok.length) lines.push(...ok.map((n) => `· ${n}`))
-    if (fail.length) lines.push('失败：', ...fail.map((n) => `· ${n}`))
-    lines.push(`（发布身份：${bind.gameName || bind.nickname} ｜ 星空码：${bind.starCode}）`)
-    lines.push(TRADE_COMPLIANCE_TIP)
-    await this.tradeReply(lines.join('\n'))
-    return true
+    const rows = names.map((name) => ({
+      name,
+      meta: failReasons.has(name) ? `发布失败：${failReasons.get(name)}` : '发布成功',
+      img: gametaImg(name) || resolveImg(name),
+    }))
+    const title = `格连商店 · 发布结果（成功 ${ok.length} 件${failReasons.size ? ` / 失败 ${failReasons.size} 件` : ''}）`
+    return this.replyPaged(title, rows, { cols: 4, page: 100, pageNo: 1, firstOnly: true, cmd: '商店', banner: { kind: 'brand' }, enTitle: 'GLENN SHOP · PUBLISH' })
   }
 
   async listShop() {

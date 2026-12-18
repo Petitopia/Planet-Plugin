@@ -40,13 +40,27 @@ export async function getShopItems(search = '') {
   }
   return items.map(r => ({ id: r.id, itemName: r.item_name, authorName: r.author_name, starCode: r.star_code, likes: r.likes, createdAt: r.created_at, status: r.status }))
 }
-export async function getConsignment() {
-  const d = await get('/shop/consignment/items?limit=200')
-  return (d.items || []).map(r => ({ id: r.id, itemName: r.item_name, price: r.price, count: r.item_count ?? r.count, authorName: r.author_name, starCode: r.star_code, createdAt: r.created_at }))
+async function getAllTradeItems(path: string, search = '') {
+  const all: any[] = []
+  const seen = new Set<string>()
+  let cursor = ''
+  const sq = search ? `&search=${encodeURIComponent(search)}` : ''
+  for (let page = 0; page < 400; page++) {
+    const d = await get(`${path}?limit=100${sq}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
+    all.push(...(d.items || []))
+    if (!d.hasMore || !d.nextCursor || seen.has(d.nextCursor)) break
+    cursor = d.nextCursor
+    seen.add(cursor)
+  }
+  return all
 }
-export async function getWanted() {
-  const d = await get('/shop/wanted/items?limit=200')
-  return (d.items || []).map(r => ({ id: r.id, itemName: r.item_name, count: r.item_count ?? r.count, authorName: r.author_name, starCode: r.star_code, note: r.description, createdAt: r.created_at }))
+export async function getConsignment(search = '') {
+  const items = await getAllTradeItems('/shop/consignment/items', search)
+  return items.map(r => ({ id: r.id, itemName: r.item_name, price: r.price, count: r.item_count ?? r.count, authorName: r.author_name, starCode: r.star_code, createdAt: r.created_at }))
+}
+export async function getWanted(search = '') {
+  const items = await getAllTradeItems('/shop/wanted/items', search)
+  return items.map(r => ({ id: r.id, itemName: r.item_name, count: r.item_count ?? r.count, authorName: r.author_name, starCode: r.star_code, note: r.description, createdAt: r.created_at }))
 }
 export async function getFeaturedFlowers() {
   const d = await get('/featured-flowers?limit=100')
