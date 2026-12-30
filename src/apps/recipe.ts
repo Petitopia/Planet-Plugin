@@ -128,14 +128,17 @@ export class Recipe extends PlanetPlugin {
     }
 
     // 食材反查：命中具体食材 或 其所属分类（蔬菜类/红色蔬菜/素食…）
-    const S = ingredientScope(q)
+    const pm = /^(.+?)\s+(\d+)$/.exec(q)
+    const searchKw = (pm ? pm[1] : q).trim()
+    const pageNo = pm ? Number(pm[2]) : 1
+    const S = ingredientScope(searchKw)
     const hits = all.filter((r: any) => {
       if ((r.ingredients || []).some((i: any) => (i.names || []).some((n: string) => S.has(n)))) return true
-      return `${r.name}`.includes(q) // 菜名里包含关键词也一并列出
+      return `${r.name}`.includes(searchKw) // 菜名里包含关键词也一并列出
     })
-    if (!hits.length) { await this.reply(`菜谱未找到「${q}」（按菜名或食材均无匹配）。`); return true }
+    if (!hits.length) { await this.reply(`菜谱未找到「${searchKw}」（按菜名或食材均无匹配）。`); return true }
 
     const rows = hits.map((r: any) => ({ name: r.name, meta: `${r.category || ''} · 体力${r.stamina ?? '-'}`, img: getImg(r.name) || resolveImg(r.name), color: gradeColor(r.quality, 'SAB') }))
-    return this.replyPaged(`含「${q}」的菜谱（含通用分类）`, rows, { cols: 4, banner: { kind: 'warn', text: WARN }, enTitle: 'RECIPE SEARCH' })
+    return this.replyPaged(`含「${searchKw}」的菜谱（含通用分类）`, rows, { cols: 4, page: 100, pageNo, firstOnly: true, cmd: `菜谱 ${searchKw}`, banner: { kind: 'warn', text: WARN }, enTitle: 'RECIPE SEARCH' })
   }
 }
