@@ -6,7 +6,7 @@ import settings from '../lib/settings.js';
 import { sourceManager } from '../lib/sources/manager.js';
 import { submitRanking } from '../lib/siteApi.js';
 import { getCreatures, resolveImg } from '../lib/planetData.js';
-import { resolveAlias } from '../utils/fuzzy.js';
+import { fuzzyFilter, resolveAlias } from '../utils/fuzzy.js';
 registerHelpModule({
     id: 'community',
     title: '星谷社区',
@@ -64,7 +64,11 @@ export class Ranking extends PlanetPlugin {
         }
         const actorName = this.e.sender?.card || this.e.sender?.nickname || bind.nickname || `UID:${bind.uid}`;
         try {
-            const cre = getCreatures().find((c) => c.name === species || c.name.includes(species));
+            const creatures = getCreatures();
+            const speciesResolved = resolveAlias(species);
+            const cre = creatures.find((c) => c.name === species || c.name === speciesResolved)
+                || creatures.find((c) => c.name.includes(species) || c.name.includes(speciesResolved))
+                || fuzzyFilter(creatures, species, (c) => c.name, 1)[0];
             const catMap = { 水生生物: '鱼类', 海岸生物: '海岸生物', 陆地生物: '昆虫' };
             const category = cre ? (catMap[cre.subcategory] || '鱼类') : '鱼类';
             await submitRanking(bind, species, sizeCm, catchCount, images[0], { category, itemCategory: category });

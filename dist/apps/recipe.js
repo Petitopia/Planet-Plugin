@@ -3,6 +3,7 @@ import { rulePrefix } from '../lib/common.js';
 import { registerHelpModule } from '../lib/helpRegistry.js';
 import { PlanetPlugin } from '../lib/plugin.js';
 import settings from '../lib/settings.js';
+import { fuzzyFilter, resolveAlias } from '../utils/fuzzy.js';
 import { getRecipes, getImg, resolveImg, getIngredients } from '../lib/planetData.js';
 const WARN = '数据来源于星布谷地三测，具体请以公测正式内容为准。';
 registerHelpModule({
@@ -111,6 +112,23 @@ export class Recipe extends PlanetPlugin {
         await this.reply(`共收录 ${all.length} 道菜谱。用法：\np菜谱 <菜名> 查看详情\np菜谱 <食材名> 反查可用该食材做的菜（含蔬菜/水果类通用）\n或发送「p菜谱列表」查看全部。`);
         return true;
     }
+    async renderRecipeDetail(byName) {
+        const rows = [
+            { label: '分类', value: byName.category || '-' },
+            { label: '烹饪', value: byName.cooker || '-' },
+            { label: '体力', value: byName.stamina ?? '-' },
+            { label: '品质', value: rGradeName(byName.quality), grade: byName.quality },
+            ...(byName.buff ? [{ label: '效果', value: `${byName.buff.name}${byName.buff.tier || ''}` }] : []),
+            ...(byName.cuisine ? [{ label: '风味', value: byName.cuisine }] : []),
+        ];
+        const ing = (byName.ingredients || []).map((i) => ({ name: (i.names || []).join('/'), meta: rGradeName(i.quality), img: getImg((i.names || [])[0]), color: gradeColor(i.quality, 'SAB') }));
+        const fb = [`【菜谱 · ${byName.name}】`, ...rows.map((r) => `${r.label}：${r.value}`), byName.description ? '\n' + byName.description : '', ing.length ? '\n食材：' + ing.map((x) => x.name).join('、') : ''].join('\n');
+        return this.replyRender('detail/index.html', {
+            enTitle: 'RECIPE', title: byName.name, subtitle: `${byName.category || ''} · ${byName.cooker || ''}`,
+            sourceLabel: '合并数据源 · 本机图鉴', img: getImg(byName.name), rows, desc: byName.description || '', titleColor: gradeColor(byName.quality, 'SAB'),
+            groups: ing.length ? [{ label: '所需食材', count: ing.length, items: ing }] : [],
+        }, fb);
+    }
     async query() {
         const raw = this.parseMsgPrefix();
         const m = /^菜谱\s+(.+)$/.exec(raw);
@@ -118,37 +136,34 @@ export class Recipe extends PlanetPlugin {
         if (!q)
             return this.hint();
         const all = getRecipes();
-        const byName = all.find((r) => r.name === q);
-        if (byName) {
-            const rows = [
-                { label: '分类', value: byName.category || '-' },
-                { label: '烹饪', value: byName.cooker || '-' },
-                { label: '体力', value: byName.stamina ?? '-' },
-                { label: '品质', value: rGradeName(byName.quality), grade: byName.quality },
-                ...(byName.buff ? [{ label: '效果', value: `${byName.buff.name}${byName.buff.tier || ''}` }] : []),
-                ...(byName.cuisine ? [{ label: '风味', value: byName.cuisine }] : []),
-            ];
-            const ing = (byName.ingredients || []).map((i) => ({ name: (i.names || []).join('/'), meta: rGradeName(i.quality), img: getImg((i.names || [])[0]), color: gradeColor(i.quality, 'SAB') }));
-            const fb = [`【菜谱 · ${byName.name}】`, ...rows.map((r) => `${r.label}：${r.value}`), byName.description ? '\n' + byName.description : '', ing.length ? '\n食材：' + ing.map((x) => x.name).join('、') : ''].join('\n');
-            return this.replyRender('detail/index.html', {
-                enTitle: 'RECIPE', title: byName.name, subtitle: `${byName.category || ''} · ${byName.cooker || ''}`,
-                sourceLabel: '合并数据源 · 本机图鉴', img: getImg(byName.name), rows, desc: byName.description || '', titleColor: gradeColor(byName.quality, 'SAB'),
-                groups: ing.length ? [{ label: '所需食材', count: ing.length, items: ing }] : [],
-            }, fb);
-        }
+        const qResolved = resolveAlias(q);
+        const byName = all.find((r) => r.name === q || r.name === qResolved);
+        if (byName)
+            return this.renderRecipeDetail(byName);
         const pm = /^(.+?)\s+(\d+)$/.exec(q);
         const searchKw = (pm ? pm[1] : q).trim();
+        const searchResolved = resolveAlias(searchKw);
         const pageNo = pm ? Number(pm[2]) : 1;
         const S = ingredientScope(searchKw);
-        const hits = all.filter((r) => {
+        if (searchResolved !== searchKw) {
+            for (const item of ingredientScope(searchResolved))
+                S.add(item);
+        }
+        let hits = all.filter((r) => {
             if ((r.ingredients || []).some((i) => (i.names || []).some((n) => S.has(n))))
                 return true;
-            return `${r.name}`.includes(searchKw);
+            const rName = `${r.name}`;
+            return rName.includes(searchKw) || rName.includes(searchResolved);
         });
+        if (!hits.length) {
+            hits = fuzzyFilter(all, searchKw, (r) => r.name, 100);
+        }
         if (!hits.length) {
             await this.reply(`菜谱未找到「${searchKw}」（按菜名或食材均无匹配）。`);
             return true;
         }
+        if (hits.length === 1)
+            return this.renderRecipeDetail(hits[0]);
         const rows = hits.map((r) => ({ name: r.name, meta: `${r.category || ''} · 体力${r.stamina ?? '-'}`, img: getImg(r.name) || resolveImg(r.name), color: gradeColor(r.quality, 'SAB') }));
         return this.replyPaged(`含「${searchKw}」的菜谱（含通用分类）`, rows, { cols: 4, page: 100, pageNo, firstOnly: true, cmd: `菜谱 ${searchKw}`, banner: { kind: 'warn', text: WARN }, enTitle: 'RECIPE SEARCH' });
     }

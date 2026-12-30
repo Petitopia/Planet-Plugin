@@ -1,5 +1,5 @@
 import _ from 'lodash';
-import { fuzzyFilter } from '../utils/fuzzy.js';
+import { fuzzyFilter, resolveAlias } from '../utils/fuzzy.js';
 import { rulePrefix } from '../lib/common.js';
 import { registerHelpModule } from '../lib/helpRegistry.js';
 import { PlanetPlugin } from '../lib/plugin.js';
@@ -74,7 +74,7 @@ export class Island extends PlanetPlugin {
             rule: [
                 { reg: `${rulePrefix}\\s*星屿列表(?:\\s*(\\d+))?$`, fnc: 'listRegions' },
                 { reg: `${rulePrefix}\\s*星屿特产\\s+(.+)$`, fnc: 'bySpecialty' },
-                { reg: `${rulePrefix}\\s*星屿\\s+(\\S+)$`, fnc: 'byIsland' },
+                { reg: `${rulePrefix}\\s*星屿\\s+(.+)$`, fnc: 'byIsland' },
             ],
         });
     }
@@ -135,35 +135,48 @@ export class Island extends PlanetPlugin {
     }
     async byIsland() {
         const raw = this.parseMsgPrefix();
-        const m = /^星屿\s+(\S+)$/.exec(raw);
-        const q = (m?.[1] || '').trim();
-        if (!q)
+        const m = /^星屿\s+(.+)$/.exec(raw);
+        const rawArg = (m?.[1] || '').trim();
+        if (!rawArg)
             return true;
-        for (const r of REGIONS) {
-            const hit = (r.islands || []).find((it) => it.name === q) || (r.islands || []).find((it) => it.name.includes(q));
-            if (hit) {
-                const single = {
-                    regionTitle: r.title, mapImg: imgFile(REGION_MAP[r.key]), labels: labelsOf(r, hit.no),
-                    island: { no: hit.no, name: hit.name, type: hit.type, specialty: hit.specialty, note: hit.note },
-                    species: (hit.species || []).map((n) => ({ name: n, img: resolveImg(n) })),
-                    neighbors: neighborView(r.key),
-                };
-                const fb = [`【${r.title} · ${hit.name}】`, `编号：${hit.no} ｜ 类型：${hit.type}`, `特产：${hit.specialty}${hit.note ? ' ｜ 备注：' + hit.note : ''}`, `物种 ${single.species.length} 种：${(hit.species || []).join('、')}`].join('\n');
-                return this.replyRender('starseamap/index.html', { enTitle: 'STARSEA', title: `星屿 · ${hit.name}`, subtitle: r.title, single }, fb);
-            }
-        }
         const flat = [];
         for (const r of REGIONS)
             for (const it of (r.islands || []))
                 flat.push({ ...it, _region: r });
-        const fz = fuzzyFilter(flat, q, (x) => x.name)[0];
-        if (fz) {
-            const r = fz._region;
-            const single = { regionTitle: r.title, mapImg: imgFile(REGION_MAP[r.key]), labels: labelsOf(r, fz.no), island: { no: fz.no, name: fz.name, type: fz.type, specialty: fz.specialty, note: fz.note }, species: (fz.species || []).map((n) => ({ name: n, img: resolveImg(n) })), neighbors: neighborView(r.key) };
-            return this.replyRender('starseamap/index.html', { enTitle: 'STARSEA', title: `星屿 · ${fz.name}`, subtitle: r.title, single }, `【${r.title} · ${fz.name}】`);
+        let q = rawArg;
+        let pageNo = 1;
+        const rawResolved = resolveAlias(rawArg);
+        let hit = flat.find((it) => it.name === rawArg || it.name === rawResolved);
+        if (!hit) {
+            const pm = /^(.+?)\s+(\d+)$/.exec(rawArg);
+            if (pm) {
+                q = pm[1].trim();
+                pageNo = Number(pm[2]);
+                const qRes = resolveAlias(q);
+                hit = flat.find((it) => it.name === q || it.name === qRes);
+            }
         }
-        await this.reply(`未找到岛屿「${q}」。可发送「p星屿列表」查看全部。`);
-        return true;
+        if (!hit) {
+            const hits = fuzzyFilter(flat, q, (x) => x.name, 100);
+            if (!hits.length) {
+                await this.reply(`未找到岛屿「${q}」。可发送「p星屿列表」查看全部。`);
+                return true;
+            }
+            if (hits.length > 1) {
+                const rows = hits.map((it) => ({ name: `${it.no} ${it.name}`, meta: `${it._region.title} · ${it.specialty || it.type || ''}`, img: resolveImg(it.specialty) }));
+                return this.replyPaged(`星屿搜索 · ${q}`, rows, { cols: 4, page: 100, pageNo, firstOnly: true, cmd: `星屿 ${q}`, enTitle: 'STARSEA' });
+            }
+            hit = hits[0];
+        }
+        const r = hit._region;
+        const single = {
+            regionTitle: r.title, mapImg: imgFile(REGION_MAP[r.key]), labels: labelsOf(r, hit.no),
+            island: { no: hit.no, name: hit.name, type: hit.type, specialty: hit.specialty, note: hit.note },
+            species: (hit.species || []).map((n) => ({ name: n, img: resolveImg(n) })),
+            neighbors: neighborView(r.key),
+        };
+        const fb = [`【${r.title} · ${hit.name}】`, `编号：${hit.no} ｜ 类型：${hit.type}`, `特产：${hit.specialty}${hit.note ? ' ｜ 备注：' + hit.note : ''}`, `物种 ${single.species.length} 种：${(hit.species || []).join('、')}`].join('\n');
+        return this.replyRender('starseamap/index.html', { enTitle: 'STARSEA', title: `星屿 · ${hit.name}`, subtitle: r.title, single }, fb);
     }
     async bySpecialty() {
         const raw = this.parseMsgPrefix();
@@ -171,11 +184,31 @@ export class Island extends PlanetPlugin {
         const q = (m?.[1] || '').trim();
         if (!q)
             return true;
+        const qResolved = resolveAlias(q);
         const lines = [];
-        for (const r of REGIONS)
-            for (const it of (r.islands || []))
-                if (`${it.specialty} ${(it.species || []).join(' ')}`.includes(q))
+        for (const r of REGIONS) {
+            for (const it of (r.islands || [])) {
+                const text = `${it.specialty || ''} ${(it.species || []).join(' ')}`;
+                if (text.includes(q) || text.includes(qResolved)) {
                     lines.push(`${r.title} · ${it.no} ${it.name}（特产：${it.specialty}）`);
+                }
+            }
+        }
+        if (!lines.length) {
+            const seen = new Set();
+            for (const r of REGIONS) {
+                for (const it of (r.islands || [])) {
+                    const candidates = [it.specialty || '', ...(it.species || [])].filter(Boolean);
+                    if (fuzzyFilter(candidates, q, (s) => s, 5).length) {
+                        const key = `${r.key}:${it.no}`;
+                        if (!seen.has(key)) {
+                            seen.add(key);
+                            lines.push(`${r.title} · ${it.no} ${it.name}（特产：${it.specialty}）`);
+                        }
+                    }
+                }
+            }
+        }
         if (!lines.length) {
             await this.reply(`未找到含「${q}」的岛屿特产/物种。`);
             return true;
