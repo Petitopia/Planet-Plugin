@@ -49,7 +49,10 @@ export class Activity extends PlanetPlugin {
   async search() {
     const raw = this.parseMsgPrefix()
     const m = /^社区活动\s+(.+)$/.exec(raw)
-    const q = (m?.[1] || '').trim()
+    const rawArg = (m?.[1] || '').trim()
+    const pm = /^(.+?)\s+(\d+)$/.exec(rawArg)
+    const q = (pm ? pm[1] : rawArg).trim()
+    const pageNo = pm ? Number(pm[2]) : 1
     if (!q) return true
     let acts = []
     try { acts = (await getActivities()).filter((a: any) => !isEnded(a)) } catch (e) { await this.reply(`读取社区活动失败：${e?.message || e}`); return true }
@@ -57,7 +60,7 @@ export class Activity extends PlanetPlugin {
     const hits = fuzzyFilter(acts, q, (a: any) => a.title)
     if (!hits.length) { await this.reply(`未找到与「${q}」相关的社区活动。`); return true }
     const rows = hits.map((a: any) => ({ name: a.title, meta: `${a.startTime || ''}${a.reward ? ' ｜ 奖励 ' + String(a.reward).replace(/\n/g, '/') : ''}`, img: logoImg() }))
-    return this.replyPaged(`社区活动 · ${q}`, rows, { cols: 3, banner: { kind: 'brand' }, enTitle: 'EVENTS', warnText: DISCLAIMER })
+    return this.replyPaged(`社区活动 · ${q}`, rows, { cols: 3, page: 100, pageNo, firstOnly: true, cmd: `社区活动 ${q}`, banner: { kind: 'brand' }, enTitle: 'EVENTS', warnText: DISCLAIMER })
   }
 
   async detail() {
