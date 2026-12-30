@@ -460,11 +460,14 @@ test('F5 fuzzy matching: codex returns paged list, flower returns family hybrid 
   assert.equal(codexSingleFuzzy._renders[0].tplPath, 'detail/index.html')
   assert.equal(codexSingleFuzzy._renders[0].payload.title, '纸船水灯')
 
-  // Codex tag pagination (page 2 of 绿色)
-  const tagPage2 = createMockEvent({ msg: 'p图鉴 绿色 2' })
+  // Codex tag pagination (page 2 of 绿色) and single-row prev/next buttons
+  const tagPage2 = createMockEvent({ msg: 'p图鉴 绿色 2', adapter: 'QQBot' })
   await dispatchApp(Codex, tagPage2)
   assert.equal(tagPage2._renders.length, 1)
   assert.match(tagPage2._renders[0].payload.subtitle, /第 2\//)
+  const tagPage2Btns = tagPage2._replies[0][1].data
+  assert.equal(tagPage2Btns.length, 1, 'Expected prev/next buttons on a single row')
+  assert.deepEqual(tagPage2Btns[0].map(b => b.text), ['上一页', '下一页'])
 
   // Flower exact family name (issue #17): returns full family chart without single-item hero
   const flFamily = createMockEvent({ msg: 'p花卉 百合' })

@@ -104,9 +104,9 @@ export class Island extends PlanetPlugin {
       if (!img) { await this.reply(`【星海地图 · ${view.title}】渲染失败，请稍后重试。`); return true }
       const pb = new PlanetButtons(this.e)
       const br: any[] = []
-      if (pageNo > 1) br.push([pb.button('上一页', `星屿列表 ${pageNo - 1}`)])
-      if (pageNo < views.length) br.push([pb.button('下一页', `星屿列表 ${pageNo + 1}`)])
-      await this.reply(appendButtons(img, pb.make(br)))
+      if (pageNo > 1) br.push(pb.button('上一页', `星屿列表 ${pageNo - 1}`))
+      if (pageNo < views.length) br.push(pb.button('下一页', `星屿列表 ${pageNo + 1}`))
+      await this.reply(appendButtons(img, pb.make(br.length ? [br] : [])))
       return true
     }
 
