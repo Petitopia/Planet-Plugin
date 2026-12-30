@@ -303,7 +303,7 @@ export class PlanetPlugin extends plugin {
             const img = await this.render('datalist/index.html', {
                 enTitle, title,
                 subtitle: `第 ${pageNo}/${pages} 页 · 共 ${rows.length} 项`,
-                cols, banner, groups: [{ items: sub }], foot: hint,
+                cols, banner, groups: [{ items: sub }], warnText: opts.warnText, foot: hint,
             }, { retType: 'base64' });
             if (!img) {
                 await this.reply(`【${title}】共 ${rows.length} 项`);
@@ -339,22 +339,23 @@ export class PlanetPlugin extends plugin {
         }
         const e = this.e;
         const nodes = imgs.map((x) => ({ message: x.img, nickname: `${title} ${x.i + 1}/${pages}`, user_id: String(e?.user_id || '') }));
+        const sendFirstPageFallback = async () => {
+            const pb = new PlanetButtons(this.e);
+            const br = [];
+            if (opts.cmd && pages > 1)
+                br.push([pb.button('下一页', `${opts.cmd} 2`.trim())]);
+            await this.reply(appendButtons(imgs[0].img, pb.make(br)));
+        };
         try {
             if (e?.group?.makeForwardMsg)
                 await this.reply(await e.group.makeForwardMsg(nodes));
             else if (e?.friend?.makeForwardMsg)
                 await this.reply(await e.friend.makeForwardMsg(nodes));
             else
-                for (const x of imgs)
-                    await this.reply(x.img);
+                await sendFirstPageFallback();
         }
         catch {
-            for (const x of imgs) {
-                try {
-                    await this.reply(x.img);
-                }
-                catch { }
-            }
+            await sendFirstPageFallback();
         }
         return true;
     }

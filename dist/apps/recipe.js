@@ -136,18 +136,21 @@ export class Recipe extends PlanetPlugin {
                 groups: ing.length ? [{ label: '所需食材', count: ing.length, items: ing }] : [],
             }, fb);
         }
-        const S = ingredientScope(q);
+        const pm = /^(.+?)\s+(\d+)$/.exec(q);
+        const searchKw = (pm ? pm[1] : q).trim();
+        const pageNo = pm ? Number(pm[2]) : 1;
+        const S = ingredientScope(searchKw);
         const hits = all.filter((r) => {
             if ((r.ingredients || []).some((i) => (i.names || []).some((n) => S.has(n))))
                 return true;
-            return `${r.name}`.includes(q);
+            return `${r.name}`.includes(searchKw);
         });
         if (!hits.length) {
-            await this.reply(`菜谱未找到「${q}」（按菜名或食材均无匹配）。`);
+            await this.reply(`菜谱未找到「${searchKw}」（按菜名或食材均无匹配）。`);
             return true;
         }
         const rows = hits.map((r) => ({ name: r.name, meta: `${r.category || ''} · 体力${r.stamina ?? '-'}`, img: getImg(r.name) || resolveImg(r.name), color: gradeColor(r.quality, 'SAB') }));
-        return this.replyPaged(`含「${q}」的菜谱（含通用分类）`, rows, { cols: 4, banner: { kind: 'warn', text: WARN }, enTitle: 'RECIPE SEARCH' });
+        return this.replyPaged(`含「${searchKw}」的菜谱（含通用分类）`, rows, { cols: 4, page: 100, pageNo, firstOnly: true, cmd: `菜谱 ${searchKw}`, banner: { kind: 'warn', text: WARN }, enTitle: 'RECIPE SEARCH' });
     }
 }
 //# sourceMappingURL=recipe.js.map

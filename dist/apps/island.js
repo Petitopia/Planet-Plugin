@@ -3,6 +3,7 @@ import { fuzzyFilter } from '../utils/fuzzy.js';
 import { rulePrefix } from '../lib/common.js';
 import { registerHelpModule } from '../lib/helpRegistry.js';
 import { PlanetPlugin } from '../lib/plugin.js';
+import { PlanetButtons, appendButtons } from '../lib/buttons.js';
 import settings from '../lib/settings.js';
 import { REGIONS, NEIGHBORS, MAP_POS } from '../lib/starseaData.js';
 import { resolveImg, logoImg, imgFile } from '../lib/planetData.js';
@@ -71,17 +72,42 @@ export class Island extends PlanetPlugin {
             name: '[Planet-Plugin]Island', dsc: '星海地图 · 星屿图鉴', event: 'message',
             priority: _.get(settings.getConfig('priority'), 'island', 63),
             rule: [
-                { reg: `${rulePrefix}\\s*星屿列表$`, fnc: 'listRegions' },
+                { reg: `${rulePrefix}\\s*星屿列表(?:\\s*(\\d+))?$`, fnc: 'listRegions' },
                 { reg: `${rulePrefix}\\s*星屿特产\\s+(.+)$`, fnc: 'bySpecialty' },
                 { reg: `${rulePrefix}\\s*星屿\\s+(\\S+)$`, fnc: 'byIsland' },
             ],
         });
     }
     async listRegions() {
+        const raw = this.parseMsgPrefix();
+        const m = /^星屿列表(?:\s*(\d+))?$/.exec(raw);
+        const explicitPage = Boolean(m?.[1]);
         const views = REGIONS.map(regionView);
         if (!views.length) {
             await this.reply('暂无星屿数据。');
             return true;
+        }
+        const e = this.e;
+        const canForward = views.length > 1 && Boolean(e?.group?.makeForwardMsg || e?.friend?.makeForwardMsg);
+        const replySinglePage = async (pageInput) => {
+            const pageNo = Math.min(Math.max(1, Number(pageInput) || 1), views.length);
+            const view = views[pageNo - 1];
+            const img = await this.render('starseamap/index.html', { enTitle: 'STARSEA', title: '星海地图', subtitle: `${view.title}（第 ${pageNo}/${views.length} 页）`, region: view }, { retType: 'base64' });
+            if (!img) {
+                await this.reply(`【星海地图 · ${view.title}】渲染失败，请稍后重试。`);
+                return true;
+            }
+            const pb = new PlanetButtons(this.e);
+            const br = [];
+            if (pageNo > 1)
+                br.push([pb.button('上一页', `星屿列表 ${pageNo - 1}`)]);
+            if (pageNo < views.length)
+                br.push([pb.button('下一页', `星屿列表 ${pageNo + 1}`)]);
+            await this.reply(appendButtons(img, pb.make(br)));
+            return true;
+        };
+        if (explicitPage || !canForward) {
+            return replySinglePage(m?.[1] ? Number(m[1]) : 1);
         }
         const imgs = [];
         for (let i = 0; i < views.length; i++) {
@@ -93,7 +119,6 @@ export class Island extends PlanetPlugin {
             await this.reply('星屿地图渲染失败，请稍后重试。');
             return true;
         }
-        const e = this.e;
         const nodes = imgs.map((x) => ({ message: x.img, nickname: views[x.i].title, user_id: String(e?.user_id || '') }));
         try {
             if (imgs.length > 1 && e?.group?.makeForwardMsg)
@@ -101,16 +126,10 @@ export class Island extends PlanetPlugin {
             else if (imgs.length > 1 && e?.friend?.makeForwardMsg)
                 await this.reply(await e.friend.makeForwardMsg(nodes));
             else
-                for (const x of imgs)
-                    await this.reply(x.img);
+                return replySinglePage(1);
         }
         catch {
-            for (const x of imgs) {
-                try {
-                    await this.reply(x.img);
-                }
-                catch { }
-            }
+            return replySinglePage(1);
         }
         return true;
     }

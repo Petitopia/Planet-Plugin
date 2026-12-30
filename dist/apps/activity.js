@@ -58,7 +58,10 @@ export class Activity extends PlanetPlugin {
     async search() {
         const raw = this.parseMsgPrefix();
         const m = /^社区活动\s+(.+)$/.exec(raw);
-        const q = (m?.[1] || '').trim();
+        const rawArg = (m?.[1] || '').trim();
+        const pm = /^(.+?)\s+(\d+)$/.exec(rawArg);
+        const q = (pm ? pm[1] : rawArg).trim();
+        const pageNo = pm ? Number(pm[2]) : 1;
         if (!q)
             return true;
         let acts = [];
@@ -79,7 +82,7 @@ export class Activity extends PlanetPlugin {
             return true;
         }
         const rows = hits.map((a) => ({ name: a.title, meta: `${a.startTime || ''}${a.reward ? ' ｜ 奖励 ' + String(a.reward).replace(/\n/g, '/') : ''}`, img: logoImg() }));
-        return this.replyPaged(`社区活动 · ${q}`, rows, { cols: 3, banner: { kind: 'brand' }, enTitle: 'EVENTS', warnText: DISCLAIMER });
+        return this.replyPaged(`社区活动 · ${q}`, rows, { cols: 3, page: 100, pageNo, firstOnly: true, cmd: `社区活动 ${q}`, banner: { kind: 'brand' }, enTitle: 'EVENTS', warnText: DISCLAIMER });
     }
     async detail() {
         const raw = this.parseMsgPrefix();

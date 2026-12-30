@@ -31,8 +31,8 @@ registerHelpModule({
     priority: 20,
     items: [
         { title: '生物图鉴列表', desc: '按栖息地查看生物图鉴（整图）', commands: ['海洋生物列表', '海岸生物列表', '陆地生物列表'] },
-        { title: '家具图鉴列表', desc: '按分类查看全部家具图鉴（超量自动分页合并）', commands: ['家具列表'] },
-        { title: '服饰图鉴列表', desc: '查看全部服饰图鉴（超量自动分页合并）', commands: ['服饰列表'] },
+        { title: '家具图鉴列表', desc: '按分类查看全部家具图鉴（支持翻页）', commands: ['家具列表', '家具列表 <页码>'] },
+        { title: '服饰图鉴列表', desc: '查看全部服饰图鉴（支持翻页）', commands: ['服饰列表', '服饰列表 <页码>'] },
     ],
 });
 export class Lists extends PlanetPlugin {
@@ -42,13 +42,14 @@ export class Lists extends PlanetPlugin {
             dsc: '星布谷地图鉴列表（生物/花卉/友邻/菜谱/家具/服饰）',
             event: 'message',
             priority: _.get(settings.getConfig('priority'), 'lists', 60),
-            rule: [{ reg: `${rulePrefix}\\s*(海洋生物|海岸生物|陆地生物|花卉|友邻|菜谱|家具|服饰)列表$`, fnc: 'listCodex' }],
+            rule: [{ reg: `${rulePrefix}\\s*(海洋生物|海岸生物|陆地生物|花卉|友邻|菜谱|家具|服饰)列表(?:\\s*(\\d+))?$`, fnc: 'listCodex' }],
         });
     }
     async listCodex() {
         const raw = this.parseMsgPrefix();
-        const m = /(海洋生物|海岸生物|陆地生物|花卉|友邻|菜谱|家具|服饰)列表$/.exec(raw || '');
+        const m = /(海洋生物|海岸生物|陆地生物|花卉|友邻|菜谱|家具|服饰)列表(?:\s*(\d+))?$/.exec(raw || '');
         const kind = m?.[1] || '';
+        const pageNo = m?.[2] ? Number(m[2]) : 1;
         let rows = [];
         let title = `${kind}列表`;
         let cols = 6;
@@ -83,7 +84,7 @@ export class Lists extends PlanetPlugin {
             await this.reply(`${kind}暂无数据。`);
             return true;
         }
-        return this.replyPaged(title, rows, { cols, banner: WARN_BANNER, enTitle: 'PLANET CODEX' });
+        return this.replyPaged(title, rows, { cols, page: 100, pageNo, firstOnly: true, cmd: `${kind}列表`, banner: WARN_BANNER, enTitle: 'PLANET CODEX' });
     }
     async renderFlowerList() {
         const data = getFlowers();
