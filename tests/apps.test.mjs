@@ -425,6 +425,100 @@ test('F5 Codex, Flower, and Lists render details and category lists', async () =
   assert.equal(ls._renders.length, 1)
 })
 
+test('F5 fuzzy matching: codex returns paged list, flower returns family hybrid charts', async () => {
+  // Codex fuzzy search returns datalist with all matching entries (not just first hit)
+  const codexLamp = createMockEvent({ msg: 'p图鉴 灯' })
+  await dispatchApp(Codex, codexLamp)
+  assert.equal(codexLamp._renders.length, 1)
+  assert.equal(codexLamp._renders[0].tplPath, 'datalist/index.html')
+  assert.equal(codexLamp._renders[0].payload.title, '图鉴搜索 · 灯')
+  assert.ok(codexLamp._renders[0].payload.groups[0].items.length > 1, 'Expected multiple lamp entries')
+  assert.ok(codexLamp._renders[0].payload.groups[0].items.some(i => i.name === '纸船水灯'))
+  assert.ok(codexLamp._renders[0].payload.groups[0].items.length >= 60, 'Expected all catalog+creature lamp entries')
+
+  // Codex exact match still returns detail card
+  const codexExact = createMockEvent({ msg: 'p图鉴 纸船水灯' })
+  await dispatchApp(Codex, codexExact)
+  assert.equal(codexExact._renders.length, 1)
+  assert.equal(codexExact._renders[0].tplPath, 'detail/index.html')
+  assert.equal(codexExact._renders[0].payload.title, '纸船水灯')
+
+  // Codex tag matching: color / material / subcategory
+  for (const kw of ['绿色', '陶瓷', '功能家具']) {
+    const tagEv = createMockEvent({ msg: `p图鉴 ${kw}` })
+    await dispatchApp(Codex, tagEv)
+    assert.equal(tagEv._renders.length, 1, `Expected render for tag ${kw}`)
+    assert.equal(tagEv._renders[0].tplPath, 'datalist/index.html')
+    assert.equal(tagEv._renders[0].payload.title, `图鉴搜索 · ${kw}`)
+    assert.ok(tagEv._renders[0].payload.groups[0].items.length > 10, `Expected multiple items for tag ${kw}`)
+  }
+
+  // Codex single-hit fuzzy match renders exact detail card
+  const codexSingleFuzzy = createMockEvent({ msg: 'p图鉴 纸船水' })
+  await dispatchApp(Codex, codexSingleFuzzy)
+  assert.equal(codexSingleFuzzy._renders.length, 1)
+  assert.equal(codexSingleFuzzy._renders[0].tplPath, 'detail/index.html')
+  assert.equal(codexSingleFuzzy._renders[0].payload.title, '纸船水灯')
+
+  // Codex tag pagination (page 2 of 绿色)
+  const tagPage2 = createMockEvent({ msg: 'p图鉴 绿色 2' })
+  await dispatchApp(Codex, tagPage2)
+  assert.equal(tagPage2._renders.length, 1)
+  assert.match(tagPage2._renders[0].payload.subtitle, /第 2\//)
+
+  // Flower exact family name (issue #17): returns full family chart without single-item hero
+  const flFamily = createMockEvent({ msg: 'p花卉 百合' })
+  await dispatchApp(Flower, flFamily)
+  assert.equal(flFamily._renders.length, 1)
+  assert.equal(flFamily._renders[0].tplPath, 'flowerchart/index.html')
+  assert.equal(flFamily._renders[0].payload.hero, undefined)
+  assert.equal(flFamily._renders[0].payload.charts.length, 1)
+  assert.equal(flFamily._renders[0].payload.charts[0].family, '百合')
+  assert.equal(flFamily._renders[0].payload.charts[0].nodes.some(n => n.hl), false)
+
+  // Flower exact item name: shows hero attributes above hybrid chart
+  const flExact = createMockEvent({ msg: 'p花卉 黄百合' })
+  await dispatchApp(Flower, flExact)
+  assert.equal(flExact._renders.length, 1)
+  assert.equal(flExact._renders[0].tplPath, 'flowerchart/index.html')
+  assert.equal(flExact._renders[0].payload.hero?.name, '黄百合')
+  assert.equal(flExact._renders[0].payload.charts.length, 1)
+  assert.equal(flExact._renders[0].payload.charts[0].family, '百合')
+
+  // Flower exact name that matches a family name (紫罗兰) keeps hero + chart
+  const flViolet = createMockEvent({ msg: 'p花卉 紫罗兰' })
+  await dispatchApp(Flower, flViolet)
+  assert.equal(flViolet._renders.length, 1)
+  assert.equal(flViolet._renders[0].payload.hero?.name, '紫罗兰')
+  assert.equal(flViolet._renders[0].payload.charts[0].family, '紫罗兰')
+
+  // Flower fuzzy match returns matching family hybrid chart(s) without hero
+  const flFuzzy = createMockEvent({ msg: 'p花卉 菊' })
+  await dispatchApp(Flower, flFuzzy)
+  assert.equal(flFuzzy._renders.length, 1)
+  assert.equal(flFuzzy._renders[0].payload.hero, undefined)
+  assert.ok(flFuzzy._renders[0].payload.charts.some(c => c.family === '雏菊'))
+
+  // Flower single-hit fuzzy match (no family match) renders hero + chart like exact match
+  const flSingleFuzzy = createMockEvent({ msg: 'p花卉 白冰凌' })
+  await dispatchApp(Flower, flSingleFuzzy)
+  assert.equal(flSingleFuzzy._renders.length, 1)
+  assert.equal(flSingleFuzzy._renders[0].payload.hero?.name, '白冰凌花')
+  assert.equal(flSingleFuzzy._renders[0].payload.charts.length, 1)
+
+  // Recipe single-hit fuzzy match renders exact detail card
+  const recFuzzy = createMockEvent({ msg: 'p菜谱 花果茶' })
+  await dispatchApp(Recipe, recFuzzy)
+  assert.equal(recFuzzy._renders.length, 1)
+  assert.equal(recFuzzy._renders[0].tplPath, 'detail/index.html')
+  assert.equal(recFuzzy._renders[0].payload.title, '和煦花果茶')
+
+  // Island fuzzy search returns list when multiple islands match
+  const islFuzzy = createMockEvent({ msg: 'p星屿 岛' })
+  await dispatchApp(Island, islFuzzy)
+  assert.ok(islFuzzy._renders.length === 1 || islFuzzy._replies.length === 1)
+})
+
 test('F6 Invite lists codes and shares code to siteApi', async () => {
   const listEv = createMockEvent({ msg: 'p邀请码', user_id: 111111 })
   await dispatchApp(Invite, listEv)
