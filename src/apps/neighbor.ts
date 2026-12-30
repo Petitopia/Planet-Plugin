@@ -1,6 +1,6 @@
 // @ts-nocheck
 import _ from 'lodash'
-import { fuzzyFilter } from '../utils/fuzzy.js'
+import { fuzzyFilter, resolveAlias } from '../utils/fuzzy.js'
 import { rulePrefix } from '../lib/common.js'
 import { registerHelpModule } from '../lib/helpRegistry.js'
 import { PlanetPlugin } from '../lib/plugin.js'
@@ -21,7 +21,7 @@ export class Neighbor extends PlanetPlugin {
       name: '[Planet-Plugin]Neighbor', dsc: '星布谷地友邻档案', event: 'message',
       priority: _.get(settings.getConfig('priority'), 'neighbor', 57),
       rule: [
-        { reg: `${rulePrefix}\\s*(?:友邻|好感)\\s+(\\S+)$`, fnc: 'detail' },
+        { reg: `${rulePrefix}\\s*(?:友邻|好感)\\s+(.+)$`, fnc: 'detail' },
         { reg: `${rulePrefix}\\s*(?:友邻|好感)$`, fnc: 'hint' },
       ],
     })
@@ -34,12 +34,34 @@ export class Neighbor extends PlanetPlugin {
 
   async detail() {
     const raw = this.parseMsgPrefix()
-    const m = /^(?:友邻|好感)\s+(\S+)$/.exec(raw)
-    const q = (m?.[1] || '').trim()
-    if (!q) return this.hint()
+    const m = /^(友邻|好感)\s+(.+)$/.exec(raw)
+    const verb = m?.[1] || '友邻'
+    const rawArg = (m?.[2] || '').trim()
+    if (!rawArg) return this.hint()
     const all = getNeighbors()
-    const n = all.find((x: any) => x.name === q) || all.find((x: any) => x.name.includes(q)) || fuzzyFilter(all, q, (x: any) => x.name)[0]
-    if (!n) { await this.reply(`未找到友邻「${q}」。可发送「p友邻列表」查看全部。`); return true }
+
+    let q = rawArg
+    let pageNo = 1
+    const rawResolved = resolveAlias(rawArg)
+    let n = all.find((x: any) => x.name === rawArg || x.name === rawResolved)
+    if (!n) {
+      const pm = /^(.+?)\s+(\d+)$/.exec(rawArg)
+      if (pm) {
+        q = pm[1].trim()
+        pageNo = Number(pm[2])
+        const qRes = resolveAlias(q)
+        n = all.find((x: any) => x.name === q || x.name === qRes)
+      }
+    }
+    if (!n) {
+      const hits = fuzzyFilter(all, q, (x: any) => x.name, 100)
+      if (!hits.length) { await this.reply(`未找到友邻「${q}」。可发送「p友邻列表」查看全部。`); return true }
+      if (hits.length > 1) {
+        const rows = hits.map((x: any) => ({ name: x.name, img: getImg(x.name), meta: x.job || '' }))
+        return this.replyPaged(`友邻搜索 · ${q}`, rows, { cols: 4, page: 100, pageNo, firstOnly: true, cmd: `${verb} ${q}`, enTitle: 'NEIGHBOR' })
+      }
+      n = hits[0]
+    }
     const rows = [
       { label: '出身', value: n.origin || '-' },
       { label: '生日', value: n.birthday || '-' },
