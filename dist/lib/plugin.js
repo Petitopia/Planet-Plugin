@@ -312,10 +312,10 @@ export class PlanetPlugin extends plugin {
             const pb = new PlanetButtons(this.e);
             const br = [];
             if (pageNo > 1)
-                br.push([pb.button('上一页', `${opts.cmd || ''} ${pageNo - 1}`.trim())]);
+                br.push(pb.button('上一页', `${opts.cmd || ''} ${pageNo - 1}`.trim()));
             if (pageNo < pages)
-                br.push([pb.button('下一页', `${opts.cmd || ''} ${pageNo + 1}`.trim())]);
-            await this.reply(appendButtons(img, pb.make(br)));
+                br.push(pb.button('下一页', `${opts.cmd || ''} ${pageNo + 1}`.trim()));
+            await this.reply(appendButtons(img, pb.make(br.length ? [br] : [])));
             return true;
         }
         const imgs = [];
